@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {randomBytes} from 'node:crypto';
 import {WebSocketServer,WebSocket} from 'ws';
 import {createReadStream,existsSync,lstatSync,statSync} from 'node:fs';
 import path from 'node:path';
@@ -31,9 +32,43 @@ async function body(req){
  let data='';for await(const chunk of req){data+=chunk;if(Buffer.byteLength(data)>16384)throw new StudioError('Permintaan terlalu besar.',413);}
  try{const value=JSON.parse(data);if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value;}catch{throw new StudioError('Data JSON tidak valid.');}
 }
-export function createStudioServer({root=ROOT,store=new StudioStore({root}),startScheduler=true}={}){
+// Public domains that reach the studio through an HTTPS tunnel; override with STUDIO_PUBLIC_HOSTS (comma-separated).
+const publicHostsFromEnv=()=>(process.env.STUDIO_PUBLIC_HOSTS??'vektor.nuscode.id').split(',').map(h=>h.trim().toLowerCase()).filter(Boolean);
+const SESSION_COOKIE='vv_session',SESSION_MS=12*3600e3,FAIL_LIMIT=5,FAIL_WINDOW_MS=10*60e3,LOCK_MS=15*60e3;
+const escapeRegex=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+export function createStudioServer({root=ROOT,store=new StudioStore({root}),startScheduler=true,publicHosts=publicHostsFromEnv(),entryPrefix=process.env.STUDIO_ENTRY_PREFIX??'nuscode',now=()=>new Date()}={}){
  const sockets=new WebSocketServer({noServer:true});let last='',timer;
- const allowed=req=>{const host=req.headers.host??'';return /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host)&&(!req.headers.origin||req.headers.origin===`http://${host}`);};
+ const isLocal=req=>/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test((req.headers.host??'').toLowerCase());
+ const allowed=req=>{
+  const host=(req.headers.host??'').toLowerCase(),origin=req.headers.origin;
+  if(isLocal(req))return !origin||origin===`http://${host}`;
+  if(publicHosts.includes(host))return !origin||origin===`https://${host}`;
+  return false;
+ };
+ // Public access needs a session, opened by visiting /<prefix><current server minute> (e.g. /nuscode41 at hh:41).
+ const sessions=new Map(),failures=new Map();
+ const entryPattern=new RegExp(`^/${escapeRegex(entryPrefix)}(\\d{1,2})/?$`);
+ const clientKey=req=>String(req.headers['cf-connecting-ip']??req.headers['x-forwarded-for']??req.socket.remoteAddress??'').split(',')[0].trim();
+ const sessionOf=req=>{
+  const token=/(?:^|;\s*)vv_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie??'')?.[1],expires=token&&sessions.get(token);
+  if(!expires)return false;if(expires<Date.now()){sessions.delete(token);return false;}return true;
+ };
+ const tryEntry=(req,res,pathname)=>{
+  const match=entryPattern.exec(pathname);if(!match||req.method!=='GET')return false;
+  const key=clientKey(req),record=failures.get(key),t=Date.now();
+  if(record?.lockedUntil>t)return false;
+  if(Number(match[1])!==now().getMinutes()){
+   const fresh=record&&t-record.first<FAIL_WINDOW_MS?record:{first:t,count:0};fresh.count++;
+   if(fresh.count>=FAIL_LIMIT){fresh.lockedUntil=t+LOCK_MS;console.warn(`Akses studio dikunci 15 menit untuk ${key||'klien'} setelah ${FAIL_LIMIT} percobaan salah.`);}
+   failures.set(key,fresh);return false;
+  }
+  failures.delete(key);
+  for(const [token,expires] of sessions)if(expires<t)sessions.delete(token);
+  const token=randomBytes(32).toString('hex');sessions.set(token,t+SESSION_MS);
+  res.writeHead(303,{Location:'/','Set-Cookie':`${SESSION_COOKIE}=${token}; Path=/; Max-Age=${SESSION_MS/1000}; HttpOnly; Secure; SameSite=Strict`,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
+  res.end();return true;
+ };
+ const gated=req=>!isLocal(req)&&!sessionOf(req);
  const json=(res,value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value));};
  const broadcast=()=>{try{const state=JSON.stringify(store.snapshot());if(state!==last){last=state;for(const client of sockets.clients)if(client.readyState===WebSocket.OPEN)client.send(`{"type":"state","data":${state}}`);}}catch(error){console.error('Status studio:',error.message);}};
  const server=http.createServer(async(req,res)=>{
@@ -41,6 +76,7 @@ export function createStudioServer({root=ROOT,store=new StudioStore({root}),star
    const host=req.headers.host??'';
    if(!allowed(req))throw new StudioError('Asal permintaan tidak diizinkan.',403);
    const url=new URL(req.url,`http://${host}`),pathname=decodeURIComponent(url.pathname);
+   if(gated(req)){if(!tryEntry(req,res,url.pathname)){res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});res.end('Not Found');}return;}
    res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
    if(req.method==='GET'&&pathname==='/api/state'){json(res,store.snapshot());return;}
    if(req.method==='POST'&&pathname==='/api/jobs'){const job=store.create(await body(req));json(res,{job},201);store.tick();broadcast();return;}
@@ -72,12 +108,12 @@ export function createStudioServer({root=ROOT,store=new StudioStore({root}),star
    }
    const assets={'/':'studio/index.html','/app.js':'studio/app.js','/style.css':'studio/style.css','/fonts/regular.ttf':'public/fonts/Lato-Regular.ttf','/fonts/heavy.ttf':'public/fonts/Lato-Heavy.ttf'};
    if(!assets[pathname])throw new StudioError('Halaman tidak ditemukan.',404);
-   res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self' ws://${host}; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`);
+   res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self' ws://${host} wss://${host}; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`);
    fileResponse(req,res,path.join(root,assets[pathname]),root);
   }catch(error){if(res.headersSent){res.destroy();return;}json(res,{error:error instanceof URIError?'Alamat tidak valid.':error.message},error.status??(error instanceof URIError?400:500));}
  });
  server.on('upgrade',(req,socket,head)=>{
-  if(!allowed(req)||req.url!=='/api/socket'){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
+  if(!allowed(req)||gated(req)||req.url!=='/api/socket'){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
   sockets.handleUpgrade(req,socket,head,client=>{
    client.on('error',()=>client.terminate());
    client.send(JSON.stringify({type:'state',data:store.snapshot()}));

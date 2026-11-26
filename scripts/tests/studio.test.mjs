@@ -1,3 +1,4 @@
+import http from 'node:http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
@@ -96,4 +97,25 @@ test('HTTP API persists schedules, rejects foreign origins, and serves seekable 
  symlinkSync(path.join(f.root,'package.json'),path.join(folder,'naskah.json'));response=await request('/media/contoh-video/naskah.json');assert.equal(response.status,404);
  const socket=new WebSocket(base.replace('http:','ws:')+'/api/socket');
  const [message]=await once(socket,'message');assert.equal(JSON.parse(message.toString()).type,'state');socket.close();await once(socket,'close');
+});
+
+test('public domain stays hidden until the minute-based entry path opens a session',async t=>{
+ const f=fixture(t);let minute=41;
+ const app=createStudioServer({root:f.root,store:f.store,startScheduler:false,publicHosts:['vektor.nuscode.id'],entryPrefix:'nuscode',now:()=>new Date(2026,10,9,10,minute)});
+ app.server.listen(0,'127.0.0.1');await once(app.server,'listening');t.after(()=>app.close());
+ const get=(route,headers={})=>new Promise((resolve,reject)=>http.get({host:'127.0.0.1',port:app.server.address().port,path:route,headers:{Host:'vektor.nuscode.id',...headers}},res=>{res.resume();resolve(res);}).on('error',reject));
+ assert.equal((await get('/api/state')).statusCode,404);
+ assert.equal((await get('/')).statusCode,404);
+ assert.equal((await get('/nuscode40')).statusCode,404);
+ const entry=await get('/nuscode41');assert.equal(entry.statusCode,303);assert.equal(entry.headers.location,'/');
+ const cookie=entry.headers['set-cookie'][0];assert.match(cookie,/HttpOnly/);assert.match(cookie,/Secure/);assert.match(cookie,/SameSite=Strict/);
+ minute=42;const session=cookie.split(';')[0];
+ assert.equal((await get('/api/state',{Cookie:session,Origin:'https://vektor.nuscode.id'})).statusCode,200);
+ assert.equal((await get('/api/state',{Cookie:'vv_session='+'0'.repeat(64)})).statusCode,404);
+ assert.equal((await get('/api/state',{Cookie:session,Origin:'http://vektor.nuscode.id'})).statusCode,403);
+ assert.equal((await get('/api/state',{Host:'evil.example.com',Cookie:session})).statusCode,403);
+ assert.equal((await get('/api/state',{Host:'localhost'})).statusCode,200);
+ for(const wrong of [1,2,3,4,5])assert.equal((await get(`/nuscode${wrong}`,{'CF-Connecting-IP':'203.0.113.9'})).statusCode,404);
+ assert.equal((await get('/nuscode42',{'CF-Connecting-IP':'203.0.113.9'})).statusCode,404);
+ assert.equal((await get('/nuscode42',{'CF-Connecting-IP':'203.0.113.10'})).statusCode,303);
 });

@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process';
 import {readJson,writeJson,ROOT} from './pipeline.mjs';
 import {signalProcessTree} from './process-tree.mjs';
 
-export const AGENTS={codex:'Codex',claude:'Claude',cline:'Cline'};
+export const AGENTS={codex:'Codex',claude:'Claude',cline:'Cline',agy:'Antigravity'};
 export const DEFAULT_AGENT='claude';
 
 export function resolveAgent(value){
@@ -62,6 +62,22 @@ export function parseClineEvent(event){
  return actions;
 }
 
+// Antigravity (agy) stream-json: {event:'init'|'step_update'|'result'}. Tool steps carry their name/input in step_type fields.
+export function parseAgyEvent(event){
+ const actions=[];
+ if(event.event==='init'&&event.init?.conversation_id)actions.push({session:event.init.conversation_id});
+ if(event.event==='step_update'){
+  const step=event.step_update??{},type=String(step.step_type??''),input=step.input&&typeof step.input==='object'?step.input:{};
+  if(step.state==='DONE'&&type==='agent_response'&&step.text_delta?.trim())actions.push({activity:['message',String(step.text_delta).slice(0,1200)]});
+  const command=input.command??input.CommandLine??input.commandLine;
+  const file=input.path??input.file_path??input.TargetFile??input.targetFile;
+  if(step.state==='ACTIVE'&&command&&/command|run/i.test(type))actions.push({activity:['command',firstLine(command,'Menjalankan langkah produksi.')]});
+  else if(step.state==='ACTIVE'&&file&&FILE_TOOL.test(type))actions.push({activity:['file',`Menulis ${fileName(file)}`]});
+ }
+ if(event.event==='result'&&event.result?.status&&event.result.status!=='SUCCESS')actions.push({failure:String(event.result.response||`Antigravity berhenti: ${event.result.status}`).slice(0,1500)});
+ return actions;
+}
+
 const providers={
  codex:{
   bin:()=>process.env.CODEX_BIN||'codex',
@@ -102,6 +118,20 @@ const providers={
   env:{},
   parse:parseClineEvent,
  },
+
+ agy:{
+  bin:()=>process.env.AGY_BIN||'agy',
+  // agy takes the prompt as -p=<prompt> instead of stdin.
+  promptArg:true,
+  args:(sessionId,prompt)=>{
+   const args=['--output-format','stream-json','--dangerously-skip-permissions'];
+   if(process.env.AGY_MODEL)args.push('--model',process.env.AGY_MODEL);
+   if(sessionId)args.push('--conversation',sessionId);
+   args.push(`-p=${prompt}`);return args;
+  },
+  env:{},
+  parse:parseAgyEvent,
+ },
 };
 
 // Sessions are stored per agent; a Codex thread cannot be resumed by Claude and vice versa.
@@ -111,7 +141,7 @@ export function runAgentSession({agent=DEFAULT_AGENT,p,prompt,signal,env,onActiv
  const provider=providers[agent],label=agentLabel(agent);
  if(!provider)return Promise.reject(new Error(`Agen AI tidak dikenal: ${agent}.`));
  let saved={};try{saved=readJson(p.session);}catch{}
- const args=provider.args(savedSession(saved,agent));
+ const args=provider.args(savedSession(saved,agent),prompt);
  return new Promise((resolve,reject)=>{
   const child=spawn(provider.bin(),args,{cwd:ROOT,env:{...process.env,...env,...provider.env},stdio:['pipe','pipe','pipe']});
   let buffer='',stderr='',failure=null;
@@ -131,7 +161,7 @@ export function runAgentSession({agent=DEFAULT_AGENT,p,prompt,signal,env,onActiv
   child.stdout.on('data',chunk=>{buffer+=chunk;let end;while((end=buffer.indexOf('\n'))>=0){accept(buffer.slice(0,end));buffer=buffer.slice(end+1);}});
   child.stderr.on('data',chunk=>{stderr=(stderr+chunk.toString()).slice(-1500);});
   const stop=()=>signalProcessTree(child.pid);signal?.addEventListener('abort',stop,{once:true});
-  child.stdin.on('error',()=>{});child.stdin.end(prompt);if(signal?.aborted)stop();
+  child.stdin.on('error',()=>{});child.stdin.end(provider.promptArg?'':prompt);if(signal?.aborted)stop();
   child.once('error',error=>{
    signal?.removeEventListener('abort',stop);
    reject(error.code==='ENOENT'?new Error(`${label} CLI tidak ditemukan (${provider.bin()}). Pasang dan login terlebih dahulu.`):error);
