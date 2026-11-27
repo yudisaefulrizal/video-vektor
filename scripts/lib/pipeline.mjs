@@ -9,6 +9,10 @@ import {fileURLToPath} from 'node:url';
 export const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 export const PROJECT_ID='kucing-tidak-berguna';
 export const FINAL_FILES=['video.mp4','narasi.wav','musik.wav','audio-final.wav','naskah.json','subtitle.srt'];
+// Outputs of a title-based project; FINAL_FILES above belongs to the original cat film.
+export const PROJECT_FILES=['video.mp4','narasi.wav','musik.wav','audio-final.wav','pra-produksi.json','subtitle.srt'];
+export const THUMBNAIL_FILE='thumbnail.png';
+export const DOWNLOAD_FILES=[...new Set([...PROJECT_FILES,THUMBNAIL_FILE,...FINAL_FILES])];
 export const REVIEW_FILES=['storyboard.jpg','motion-review.jpg','poster.png','quality-report.json','shot-list.json'];
 const OLD_VERSION_OUTPUTS=['v1','cerita-kucing-v2.mp4','poster-v2.png','storyboard-v2.jpg'];
 export function paths(root=ROOT,projectId=process.env.PIPELINE_PROJECT_ID??PROJECT_ID){
@@ -137,7 +141,7 @@ export function legacyTemps(p=paths()){
  if(existsSync(path.join(p.out,'v1/segments')))targets.push(path.join(p.out,'v1/segments'));
  return targets;
 }
-export function cleanup({p=paths(),purge=false,completed=false,dryRun=false}={}){
+export function cleanup({p=paths(),purge=false,completed=false,dryRun=false,finals=FINAL_FILES}={}){
  const targets=[...legacyTemps(p)];
  if(existsSync(p.runtime))for(const name of readdirSync(p.runtime)){
   if(!/^r-[A-Za-z0-9]{6}$/.test(name))continue;
@@ -154,7 +158,7 @@ export function cleanup({p=paths(),purge=false,completed=false,dryRun=false}={})
   if(existsSync(path.join(p.out,'segments')))targets.push(path.join(p.out,'segments'));
  }
  if(completed){
-  for(const name of FINAL_FILES)if(!existsSync(path.join(p.out,name)))throw new Error(`Cannot delete old versions before latest output exists: ${name}`);
+  for(const name of finals)if(!existsSync(path.join(p.out,name)))throw new Error(`Cannot delete old versions before latest output exists: ${name}`);
   // Nested temporary files in v1 are covered by removing the whole old version.
   for(let i=targets.length-1;i>=0;i--)if(targets[i].startsWith(path.join(p.out,'v1')+path.sep))targets.splice(i,1);
   for(const name of OLD_VERSION_OUTPUTS)if(existsSync(path.join(p.out,name)))targets.push(path.join(p.out,name));
@@ -164,10 +168,10 @@ export function cleanup({p=paths(),purge=false,completed=false,dryRun=false}={})
  for(const target of targets){bytes+=size(target);if(!dryRun)removeGenerated(target,p);}
  return {targets,bytes,dryRun};
 }
-export function publish(stage,p=paths(),{move=renameSync}={}){
+export function publish(stage,p=paths(),{move=renameSync,finals=FINAL_FILES}={}){
  // All verification happens before this function. Roll back if a rename fails.
  const backup=path.join(stage,'previous');mkdirSync(backup,{recursive:true});mkdirSync(p.out,{recursive:true});
- const required=[...FINAL_FILES,'build-manifest.json'];
+ const required=[...finals,'build-manifest.json'];
  for(const name of required)if(!existsSync(path.join(stage,name)))throw new Error(`Missing validated artifact: ${name}`);
  const files=[...required,...REVIEW_FILES.filter(name=>existsSync(path.join(stage,name)))];
  const destination=name=>name==='build-manifest.json'?p.receipt:REVIEW_FILES.includes(name)?path.join(p.reports,name):path.join(p.out,name);

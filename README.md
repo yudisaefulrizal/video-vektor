@@ -1,6 +1,6 @@
 # Video Vektor
 
-Judul → naskah → narasi → kode animasi Remotion + Three.js → video final. Produksi memakai satu sesi agen AI per proyek, Codex CLI, Claude Code CLI, atau Cline CLI, dengan cara pembuatan adegan yang mengacu pada contoh kode gaya visual terpilih (bawaan: video kucing yang sudah disetujui). Agen menulis ilustrasi, aksi objek, kamera, dan perpindahan adegan langsung dalam kode.
+Tema → pra-produksi (judul, prompt thumbnail, naskah) → narasi → kode animasi Remotion + Three.js → thumbnail → video final. Produksi memakai satu sesi agen AI per proyek, Codex CLI, Claude Code CLI, atau Cline CLI, dengan cara pembuatan adegan yang mengacu pada contoh kode gaya visual terpilih (bawaan: video kucing yang sudah disetujui). Agen menulis ilustrasi, aksi objek, kamera, dan perpindahan adegan langsung dalam kode.
 
 ## Studio
 
@@ -12,8 +12,8 @@ Buka **http://localhost:8077**. `npm run dev` membuka aplikasi yang sama; port b
 
 Server internal renderer memakai port **8078**, terpisah dari port 3000 yang dapat dipakai dan dibersihkan otomatis oleh bridge WhatsApp Hermes. Pengaturan ini ada di `remotion.config.ts`.
 
-- Masukkan judul, pilih mulai sekarang atau jadwalkan dalam WIB.
-- Pilih **Agen AI** (Codex, Claude, atau Cline) dan **Gaya visual** untuk setiap video.
+- Masukkan tema, pilih mulai sekarang atau jadwalkan dalam WIB.
+- Pilih **Agen AI** (Codex, Claude, atau Cline), **Skill pra-produksi**, dan **Gaya visual** untuk setiap video.
 - Pantau tahap produksi, aktivitas sesi agen, dan jumlah frame selesai melalui **WebSocket**.
 - Atur **Timeout (menit)** sebelum mulai atau ubah dan simpan saat pekerjaan berjalan. **0 berarti tanpa batas**. Batas dihitung sejak pekerjaan dimulai; tidak ada batas tetap 20 menit atau batas maksimum lain dari aplikasi.
 - Tekan **Stop** untuk menghentikan pekerjaan beserta proses turunannya. Jika proses belum keluar, tersedia **Paksa Stop**. Pekerjaan yang dihentikan tidak diulang otomatis.
@@ -46,16 +46,32 @@ Catatan keamanan: Codex berjalan dalam sandbox `workspace-write`. Claude Code CL
 
 ## Alur produksi
 
-1. Membuat folder proyek berdasarkan judul.
-2. Dalam satu sesi agen, membaca `skill/pembuat-naskah.md` dan menyimpan hasilnya ke `hasil/<id>/naskah.json`. Skill tidak diedit.
-3. Menjalankan helper audio yang sudah ada untuk narasi, timing kata, transkrip audio SRT, dan musik.
-4. Melanjutkan sesi yang sama untuk menulis kode adegan berdasarkan naskah dan timing, memakai contoh kode gaya visual terpilih (`styles/<gaya>/contoh/`) sebagai acuan dan titik awal. Setiap proyek memiliki sumber Remotion sendiri dan menyimpan gayanya.
-5. Setelah agen menyiapkan kode, proses utama aplikasi merender seluruh durasi video dalam satu pemanggilan Remotion. Progres frame tetap dikirim ke UI melalui WebSocket.
-6. Menggabungkan gambar dan audio, menyimpan enam berkas final, lalu membersihkan file sementara.
+1. Membuat folder proyek `<kode-gaya>-<kode-skill>-<tema>`.
+2. Dalam satu sesi agen, menjalankan skill pra-produksi terpilih dan menyimpan hasilnya ke `hasil/<id>/pra-produksi.json` berisi `judul`, `prompt_thumbnail`, dan `naskah`. Berkas skill tidak diedit agen.
+3. Menjalankan helper audio untuk narasi, timing kata, transkrip audio SRT, dan musik. Pipeline video hanya memakai properti `naskah`.
+4. Melanjutkan sesi yang sama untuk menulis kode adegan berdasarkan naskah dan timing, memakai contoh kode gaya visual terpilih (`styles/<gaya>/contoh/`) sebagai acuan dan titik awal. Setiap proyek memiliki sumber Remotion sendiri dan menyimpan gaya serta skill-nya. Dalam sesi ini agen juga menulis `Thumbnail.tsx` berdasarkan `prompt_thumbnail`.
+5. **Pembuatan thumbnail:** proses utama merender `Thumbnail.tsx` menjadi `thumbnail.png` (1920×1080).
+6. Proses utama merender seluruh durasi video dalam satu pemanggilan Remotion, dengan thumbnail sebagai frame pertama (satu frame; durasi dan audio tidak berubah). Progres frame dikirim ke UI melalui WebSocket.
+7. Menggabungkan gambar dan audio, menyimpan berkas final, membersihkan file sementara, lalu mengganti nama folder mengikuti `judul`.
+
+## Skill pra-produksi
+
+| Pilihan (`--skill`) | Berkas |
+| --- | --- |
+| `kokbisa` (bawaan), `kurzgesagt`, `teded`, `markrober`, `veritasium` | `skill/skill-pra-produksi/skill-pra-produksi-<nama>.md` |
+| `hddem` | `skill/pembuat-naskah.md`; `judul` dan `prompt_thumbnail` sama dengan tema yang dimasukkan |
+
+Berkas baru berpola `skill-pra-produksi-<nama>.md` otomatis muncul di dropdown. Bawaan bisa diubah dengan `SKILL` di `.env`.
+
+Judul buatan skill dipakai di studio, halaman Hasil, dan metadata video. Nama folder diganti setelah produksi **selesai**; jika produksi gagal, folder tetap memakai nama dari tema. Bila nama folder sudah dipakai, ditambah angka (`-2`). Memasukkan tema yang sama dengan gaya dan skill yang sama membuka proyek yang sama; gaya atau skill berbeda membuat proyek baru, sehingga satu tema bisa dibuat dalam beberapa versi.
+
+Kode folder adalah huruf pertama dan terakhir nama gaya dan skill, tanpa tanda hubung. Contoh: `vektor-kucing` + `kokbisa` menjadi `vg-ka-<judul>`, dan `3d-cinematic` + `veritasium` menjadi `3c-vm-<judul>`. Folder proyek yang dibuat sebelumnya tidak diganti namanya. Prompt thumbnail bisa disalin dari halaman Hasil, dan `thumbnail.png` bisa diunduh untuk diunggah sebagai thumbnail terpisah.
+
+Proyek lama yang hanya punya `naskah.json` tetap bisa dilanjutkan: naskahnya dibungkus menjadi `pra-produksi.json` dengan judul lama.
 
 Tidak ada pemanggilan AI terpisah untuk arahan, setiap kelompok aset, atau setiap kelompok gerakan. Jalur produksi baru tidak memakai kontrak JSON animasi, DSL gerakan, atau batas buatan jumlah entity/shot. Tahap pada UI adalah laporan pekerjaan dalam sesi yang sama.
 
-Video baru memakai narasi untuk menjelaskan dan animasi untuk memperlihatkan. Adegan mengikuti perkembangan gagasan; setiap kalimat tidak harus menghasilkan pergantian adegan atau teks. Teks visual digunakan secara selektif untuk angka, rumus, istilah penting, label objek, dan kesimpulan singkat, terintegrasi dengan animasi pada waktu yang relevan. Transkrip narasi tidak ditampilkan sebagai subtitle dan tidak ada fitur pilihan subtitle. Kebijakan ini tidak mengubah proyek lama atau `skill/pembuat-naskah.md`.
+Video baru memakai narasi untuk menjelaskan dan animasi untuk memperlihatkan. Adegan mengikuti perkembangan gagasan; setiap kalimat tidak harus menghasilkan pergantian adegan atau teks. Teks visual digunakan secara selektif untuk angka, rumus, istilah penting, label objek, dan kesimpulan singkat, terintegrasi dengan animasi pada waktu yang relevan. Transkrip narasi tidak ditampilkan sebagai subtitle dan tidak ada fitur pilihan subtitle. Kebijakan ini tidak mengubah proyek lama.
 
 Pipeline tidak otomatis menjalankan typecheck, pengujian, render sampel, storyboard, atau perencanaan ulang berdasarkan penilaian visual. Metadata dan kelengkapan video utuh tetap diperiksa untuk penggabungan dan penyimpanan. Pemeriksaan kualitas cerita dan gerakan dilakukan pengguna pada video final.
 
@@ -71,6 +87,9 @@ npm run video -- "Penemuan mesin uap dan dampaknya"
 # Pilih agen AI (default dari AGENT di .env, lalu claude):
 npm run video -- "Judul video" --agent claude
 
+# Pilih skill pra-produksi:
+npm run video -- "Tema video" --skill kurzgesagt
+
 # Pilih gaya visual (nama folder di styles/):
 npm run video -- "Judul video" --style vektor-kucing
 
@@ -80,7 +99,7 @@ npm run render -- --project penemuan-mesin-uap-dan-dampaknya
 # Batas dari pengguna dalam detik; 0 = tanpa batas:
 npm run video -- "Judul video" --timeout 3600
 
-# Buat ulang naskah atau penyutradaraan atas permintaan:
+# Buat ulang pra-produksi atau penyutradaraan atas permintaan:
 npm run video -- "Judul video" --regenerate
 npm run render -- --project judul-video --replan
 
@@ -91,7 +110,7 @@ npm run render -- --project judul-video --force
 npm run assemble -- --project judul-video
 ```
 
-Judul yang sama menggunakan folder yang sama. Gunakan `--id nama-khusus` bila diperlukan. `npm run render` tanpa argumen memilih proyek terakhir yang selesai; jika belum ada penunjuk proyek, perintah itu memakai alur video kucing lama.
+Judul dengan gaya dan skill yang sama menggunakan folder yang sama (tanpa `--style`/`--skill`, yang dipakai adalah bawaan). Gunakan `--id nama-khusus` bila diperlukan. `npm run render` tanpa argumen memilih proyek terakhir yang selesai; jika belum ada penunjuk proyek, perintah itu memakai alur video kucing lama.
 
 ## Penyimpanan dan pembersihan
 
@@ -111,7 +130,8 @@ hasil/<id-proyek>/
 ├── narasi.wav
 ├── musik.wav
 ├── audio-final.wav
-├── naskah.json
+├── pra-produksi.json
+├── thumbnail.png
 └── subtitle.srt
 ```
 

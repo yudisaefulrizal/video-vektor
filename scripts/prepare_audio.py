@@ -38,7 +38,7 @@ async def main():
     audio_dir.mkdir(parents=True, exist_ok=True)
     work_dir.mkdir(parents=True, exist_ok=True)
     timeline_path = work_dir/'timeline.json'
-    source = json.loads((project_dir/'naskah.json').read_text())
+    source = json.loads(Path(os.environ.get('PIPELINE_SCRIPT') or project_dir/'naskah.json').read_text())
     previous = json.loads(timeline_path.read_text()) if timeline_path.exists() else {'scenes': []}
     output_dir = Path(os.environ.get('PIPELINE_STAGE', str(audio_dir)))
     output_dir.mkdir(parents=True, exist_ok=True)

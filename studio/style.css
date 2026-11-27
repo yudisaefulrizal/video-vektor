@@ -28,3 +28,5 @@
 :root[data-theme=dark] th{background:#1f2926;color:var(--muted)}:root[data-theme=dark] td,:root[data-theme=dark] tbody tr{border-color:var(--line)}:root[data-theme=dark] .storage-note,:root[data-theme=dark] .activity-message{border-color:var(--line)}
 :root[data-theme=dark] .project-thumb,:root[data-theme=dark] .idle-thumbnail{background:#222c29;border-color:var(--line)}:root[data-theme=dark] .project-placeholder{background:#222c29;border-color:var(--line);color:var(--muted)}:root[data-theme=dark] .idle-icon{background:var(--teal-soft)}:root[data-theme=dark] .play-overlay>span{background:var(--white)}
 :root[data-theme=dark] .modal{background:var(--white)}:root[data-theme=dark] .modal::backdrop{background:#000a}:root[data-theme=dark] .download-link{color:var(--ink)}:root[data-theme=dark] .download-link:hover{background:#222c29}:root[data-theme=dark] .attention-card{background:#33231b}:root[data-theme=dark] .attention-card p{color:#e0a07e}:root[data-theme=dark] .toast{background:#2a3d37}:root[data-theme=dark] .toast.error{background:#8a3a30}
+
+.thumbnail-prompt{white-space:pre-wrap;user-select:text;overflow-wrap:anywhere}

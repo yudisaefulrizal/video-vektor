@@ -122,6 +122,16 @@ Cᵥ(k) = kesinambungan visual antarunit narasi; Pᵥ(k) = konsistensi identitas
 
 ## Ketentuan Input dan Output
 
-Input berupa **Tema: [judul]** yang diproses berdasarkan formulasi matematis HDDEM. Output berupa satu array JSON valid tanpa objek pembungkus, dengan setiap elemen mewakili tepat satu kalimat dan memiliki dua properti berurutan: **"audio_text"** = kalimat narasi lengkap untuk TTS tanpa instruksi teknis; **"motion_description"** = deskripsi terperinci mengenai material visual, cara penyajian, perkembangan keadaan, dan transisi berdasarkan HVMTM. Teks, angka, atau label visual apabila diperlukan menjadi bagian dari **"motion_description"**, bukan properti terpisah. Instruksi jeda hening sesuai kendala struktur narasi dicantumkan dalam **"motion_description"** elemen terkait, bukan dalam **"audio_text"**, tanpa membuat elemen tambahan. Output menggunakan tanda kutip ganda yang valid, tanpa komentar, koma berlebih, metadata, atau teks di luar array JSON.
+Input berupa **Tema: [judul]** yang diproses berdasarkan formulasi matematis HDDEM. Output berupa satu objek JSON valid dengan properti berurutan: **"judul"** = judul yang sama persis dengan input tema; **"prompt_thumbnail"** = isinya sama persis dengan judul; **"naskah"** = array naskah, dengan setiap elemen mewakili tepat satu kalimat dan memiliki dua properti berurutan: **"audio_text"** = kalimat narasi lengkap untuk TTS tanpa instruksi teknis; **"motion_description"** = deskripsi terperinci mengenai material visual, cara penyajian, perkembangan keadaan, dan transisi berdasarkan HVMTM. Teks, angka, atau label visual apabila diperlukan menjadi bagian dari **"motion_description"**, bukan properti terpisah. Instruksi jeda hening sesuai kendala struktur narasi dicantumkan dalam **"motion_description"** elemen terkait, bukan dalam **"audio_text"**, tanpa membuat elemen tambahan. Output menggunakan tanda kutip ganda yang valid, tanpa komentar, koma berlebih, metadata tambahan, atau teks di luar objek JSON.
+
+```json
+{
+  "judul": "...",
+  "prompt_thumbnail": "...",
+  "naskah": [
+    {"audio_text": "...", "motion_description": "..."}
+  ]
+}
+```
 
 **Tema: [masukkan judul di sini]**

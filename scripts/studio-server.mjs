@@ -4,7 +4,7 @@ import {WebSocketServer,WebSocket} from 'ws';
 import {createReadStream,existsSync,lstatSync,statSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {ROOT,FINAL_FILES} from './lib/pipeline.mjs';
+import {ROOT,DOWNLOAD_FILES} from './lib/pipeline.mjs';
 import {loadEnvironment} from './lib/project.mjs';
 import {StudioStore,StudioError} from './lib/studio-store.mjs';
 
@@ -99,7 +99,7 @@ export function createStudioServer({root=ROOT,store=new StudioStore({root}),star
    const media=/^\/media\/([a-z0-9][a-z0-9-]{0,71})\/([\w.-]+)$/.exec(pathname);
    if(media){
     const [,id,name]=media;let file;
-    if(FINAL_FILES.includes(name))file=path.join(root,'hasil',id,name);
+    if(DOWNLOAD_FILES.includes(name))file=path.join(root,'hasil',id,name);
     else if(name==='poster.png'){
      file=path.join(root,'.cache/video-pipeline/projects',id,'reports/poster.png');
      if(!existsSync(file)&&id==='kucing-tidak-berguna')file=path.join(root,'.cache/video-pipeline/reports/poster.png');

@@ -2,14 +2,15 @@ import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {existsSync,lstatSync,readdirSync,rmSync,statSync} from 'node:fs';
 import path from 'node:path';
-import {ROOT,FINAL_FILES,acquireLock,paths,readJson,writeJson} from './pipeline.mjs';
-import {projectSlug} from './project.mjs';
+import {ROOT,DOWNLOAD_FILES,acquireLock,paths,readJson,writeJson} from './pipeline.mjs';
+import {listSkills,resolveSkill,DEFAULT_SKILL} from './skills.mjs';
+import {projectId as findOrNameProject,belongsTo} from './project.mjs';
 import {signalProcessTree,waitForProcesses} from './process-tree.mjs';
 import {failureDetails} from './process-output.mjs';
 import {AGENTS,DEFAULT_AGENT,resolveAgent} from './agent-session.mjs';
 import {DEFAULT_STYLE,listStyles,resolveStyle} from './styles.mjs';
 
-export const STEPS=['Folder proyek','Naskah','Narasi','Kode animasi','Render video','Gabungkan audio','Simpan & bersihkan'];
+export const STEPS=['Folder proyek','Pra-produksi','Narasi','Kode animasi','Thumbnail','Render video','Gabungkan audio','Simpan & bersihkan'];
 const isActive=job=>['running','stopping'].includes(job.state);
 const pending=job=>['queued','scheduled'].includes(job.state);
 const read=(file,fallback=null)=>{try{return readJson(file);}catch{return fallback;}};
@@ -21,20 +22,20 @@ export class StudioStore{
   this.root=root;this.now=now;this.base=path.join(root,'.cache/video-pipeline');
   this.file=path.join(this.base,'studio/jobs.json');
   this.jobs=read(this.file,[]);if(!Array.isArray(this.jobs))throw new Error('Data antrean studio tidak valid.');
-  this.launch=launch??(job=>spawn(process.execPath,[path.join(ROOT,'scripts/video.mjs'),'--title',job.title,'--id',job.projectId,'--timeout',String(job.timeoutSeconds??0),...(job.agent?['--agent',job.agent]:[]),...(job.style?['--style',job.style]:[]),...(job.notes?['--notes',job.notes]:[])],{cwd:root,env:{...process.env,PIPELINE_JOB_ID:job.id},stdio:['ignore','pipe','pipe'],detached:false}));
+  this.launch=launch??(job=>spawn(process.execPath,[path.join(ROOT,'scripts/video.mjs'),'--title',job.title,'--id',job.projectId,'--timeout',String(job.timeoutSeconds??0),...(job.agent?['--agent',job.agent]:[]),...(job.style?['--style',job.style]:[]),...(job.skill?['--skill',job.skill]:[]),...(job.notes?['--notes',job.notes]:[])],{cwd:root,env:{...process.env,PIPELINE_JOB_ID:job.id},stdio:['ignore','pipe','pipe'],detached:false}));
   this.closing=false;this.child=null;this.deleting=new Set();
  }
  save(){writeJson(this.file,this.jobs);}
  progress(projectId){return read(path.join(this.base,'projects',projectId,'status.json'));}
  locked(){const lock=read(path.join(this.base,'pipeline.lock'));return lock&&isAlive(lock.pid)?lock:null;}
- validateTitle(value){
+ validateTitle(value,choice){
   if(typeof value!=='string')throw new StudioError('Masukkan judul video.');
   const title=value.trim().replace(/\s+/g,' ');
-  if(title.length<5||title.length>200)throw new StudioError('Judul harus berisi 5–200 karakter.');
-  let projectId;try{projectId=projectSlug(title);}catch(error){throw new StudioError(error.message);}
+  if(title.length<3||title.length>200)throw new StudioError('Tema harus berisi 3–200 karakter.');
+  let projectId;try{projectId=findOrNameProject(title,choice,this.root);}catch(error){throw new StudioError(error.message);}
   if(this.deleting.has(projectId))throw new StudioError('Proyek sedang dihapus. Tunggu hingga selesai.',409);
   const metadata=read(path.join(this.base,'projects',projectId,'project.json'));
-  if(metadata?.title&&metadata.title.toLowerCase()!==title.toLowerCase())throw new StudioError('Judul ini menghasilkan nama folder yang sudah digunakan. Pilih judul yang lebih spesifik.',409);
+  if(!belongsTo(metadata,title))throw new StudioError('Judul ini menghasilkan nama folder yang sudah digunakan. Pilih judul yang lebih spesifik.',409);
   return {title,projectId};
  }
  schedule(value){
@@ -48,10 +49,12 @@ export class StudioStore{
  controlFile(projectId){return path.join(this.base,'projects',projectId,'control.json');}
  agent(value){try{return resolveAgent(value);}catch(error){throw new StudioError(error.message);}}
  style(value){try{return resolveStyle(value);}catch(error){throw new StudioError(error.message);}}
- create({title,notes='',scheduledAt,timeoutSeconds=0,agent,style}={}){
-  const source=this.validateTitle(title),when=this.schedule(scheduledAt);
+ skill(value){try{return resolveSkill(value).id;}catch(error){throw new StudioError(error.message);}}
+ create({title,notes='',scheduledAt,timeoutSeconds=0,agent,style,skill}={}){
+  const choice={style:this.style(style),skill:this.skill(skill)};
+  const source=this.validateTitle(title,choice),when=this.schedule(scheduledAt);
   if(this.jobs.some(job=>job.projectId===source.projectId&&(pending(job)||isActive(job))))throw new StudioError('Proyek ini sudah ada dalam antrean atau sedang diproses.',409);
-  const job={id:randomUUID(),...source,notes:this.notes(notes),timeoutSeconds:this.timeout(timeoutSeconds),agent:this.agent(agent),style:this.style(style),scheduledAt:when,state:when?'scheduled':'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null};
+  const job={id:randomUUID(),...source,notes:this.notes(notes),timeoutSeconds:this.timeout(timeoutSeconds),agent:this.agent(agent),...choice,scheduledAt:when,state:when?'scheduled':'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null};
   this.jobs.push(job);this.save();return job;
  }
  get(id){const job=this.jobs.find(job=>job.id===id);if(!job)throw new StudioError('Pekerjaan tidak ditemukan.',404);return job;}
@@ -134,6 +137,19 @@ export class StudioStore{
   if(this.jobs.some(other=>other.id!==id&&other.projectId===job.projectId&&(pending(other)||isActive(other))))throw new StudioError('Proyek ini sudah ada dalam antrean.',409);
   Object.assign(job,{state:'queued',scheduledAt:null,startedAt:null,finishedAt:null,pid:null,error:null,stopRequested:false});this.save();return job;
  }
+ applyRenames(){
+  const dir=path.join(this.base,'studio/renames');if(!existsSync(dir))return;
+  for(const name of readdirSync(dir)){
+   if(!name.endsWith('.json'))continue;
+   const file=path.join(dir,name),move=read(file);
+   if(move?.from&&move.to){
+    let changed=false;
+    for(const job of this.jobs)if(job.projectId===move.from){Object.assign(job,{projectId:move.to,theme:job.theme??job.title,title:move.title??job.title});changed=true;}
+    if(changed)this.save();
+   }
+   rmSync(file,{force:true});
+  }
+ }
  results(){
   const dir=path.join(this.root,'hasil');if(!existsSync(dir))return [];
   return readdirSync(dir,{withFileTypes:true}).filter(e=>e.isDirectory()&&/^[a-z0-9][a-z0-9-]{0,71}$/.test(e.name)).flatMap(e=>{
@@ -143,9 +159,10 @@ export class StudioStore{
    const receipt=read(path.join(cache,'build-manifest.json'))??(e.name==='kucing-tidak-berguna'?read(path.join(this.base,'build-manifest.json')):null);
    const timeline=read(path.join(cache,'timeline.json'));
    const title=meta?.title??receipt?.title??e.name.replace(/-/g,' ');
-   const files=FINAL_FILES.filter(name=>existsSync(path.join(folder,name))&&!lstatSync(path.join(folder,name)).isSymbolicLink());
+   const pre=read(path.join(folder,'pra-produksi.json'));
+   const files=DOWNLOAD_FILES.filter(name=>existsSync(path.join(folder,name))&&!lstatSync(path.join(folder,name)).isSymbolicLink());
    const poster=existsSync(path.join(cache,'reports/poster.png'))||e.name==='kucing-tidak-berguna'&&existsSync(path.join(this.base,'reports/poster.png'));
-   return [{id:e.name,title,updatedAt:new Date(statSync(video).mtimeMs).toISOString(),duration:timeline?timeline.durationInFrames/timeline.fps:null,size:statSync(video).size,files,poster}];
+   return [{id:e.name,title,promptThumbnail:typeof pre?.prompt_thumbnail==='string'?pre.prompt_thumbnail:null,updatedAt:new Date(statSync(video).mtimeMs).toISOString(),duration:timeline?timeline.durationInFrames/timeline.fps:null,size:statSync(video).size,files,poster}];
   }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
  }
  external(){
@@ -160,14 +177,15 @@ export class StudioStore{
  snapshot(){
   const running=this.jobs.find(isActive);
   let active=null;
-  if(running){const status=this.progress(running.projectId);active={...running,progress:status?.pid===running.pid?status:null};}
+  if(running){const status=this.progress(running.projectId);active={...running,title:status?.pid===running.pid&&status.title||running.title,progress:status?.pid===running.pid?status:null};}
   else active=this.external();
   const latest=this.jobs.filter(job=>job.state==='completed').at(-1);
-  return {steps:STEPS,active,lastCompleted:latest??null,jobs:this.jobs,results:this.results(),agents:AGENTS,defaultAgent:(()=>{try{return resolveAgent();}catch{return DEFAULT_AGENT;}})(),styles:listStyles(),defaultStyle:(()=>{try{return resolveStyle();}catch{return DEFAULT_STYLE;}})(),timezone:'Asia/Jakarta'};
+  return {steps:STEPS,active,lastCompleted:latest??null,jobs:this.jobs,results:this.results(),agents:AGENTS,defaultAgent:(()=>{try{return resolveAgent();}catch{return DEFAULT_AGENT;}})(),styles:listStyles(),defaultStyle:(()=>{try{return resolveStyle();}catch{return DEFAULT_STYLE;}})(),skills:listSkills(this.root).map(({id,name})=>({id,name})),defaultSkill:(()=>{try{return resolveSkill().id;}catch{return DEFAULT_SKILL;}})(),timezone:'Asia/Jakarta'};
  }
  start(){this.tick();this.timer=setInterval(()=>this.tick(),1000);}
  tick(){
   if(this.closing||this.deleting.size)return;
+  this.applyRenames();
   const running=this.jobs.find(isActive);
   if(running){
    if(!this.child&&!isAlive(running.pid)){
@@ -192,6 +210,7 @@ export class StudioStore{
  }
  finish(job,code,message){
   if(!this.jobs.includes(job))return;
+  this.applyRenames();
   const status=this.progress(job.projectId);
   const owned=status?.pid===job.pid;
   job.state=job.stopRequested?'stopped':owned&&['stopped','timed_out'].includes(status.state)?status.state:code===0?'completed':this.closing?'interrupted':'failed';

@@ -30,7 +30,7 @@ test('schedules survive restart, run when due, and serialize production',t=>{
 });
 test('schedule edits, cancellation, validation and retry preserve project identity',t=>{
  const f=fixture(t);
- assert.throws(()=>f.store.create({title:'abc'}),/5–200/);
+ assert.throws(()=>f.store.create({title:'ab'}),/3–200/);
  assert.throws(()=>f.store.create({title:'Judul video baru',scheduledAt:'not-a-date'}),/tidak valid/);
  assert.throws(()=>f.store.create({title:'Judul video baru',scheduledAt:'2020-01-01'}),/setelah/);
  const job=f.store.create({title:'Judul video baru',scheduledAt:'2026-12-01T02:00:00Z'});
@@ -38,7 +38,7 @@ test('schedule edits, cancellation, validation and retry preserve project identi
  assert.throws(()=>f.store.cancel(job.id),/sudah berjalan/);
  f.children[0].stderr.emit('data',Buffer.from('TTS tidak tersedia'));f.children[0].emit('close',1);
  assert.equal(job.state,'failed');assert.match(job.error,/TTS tidak tersedia/);
- f.store.retry(job.id);assert.equal(job.projectId,'judul-video-baru');assert.equal(job.state,'queued');
+ f.store.retry(job.id);assert.equal(job.projectId,'vg-ka-judul-video-baru');assert.equal(job.state,'queued');
  f.store.cancel(job.id);assert.equal(job.state,'cancelled');
 });
 test('external pipeline lock prevents overlapping work and stale jobs can resume',t=>{
@@ -87,7 +87,7 @@ test('HTTP API persists schedules, rejects foreign origins, and serves seekable 
  let response=await request('/api/jobs','POST',{title:'Video terjadwal API',scheduledAt:'2099-01-01T02:00:00Z'});assert.equal(response.status,201);const {job}=await response.json();
  response=await request(`/api/jobs/${job.id}`,'PATCH',{scheduledAt:'2099-01-02T02:00:00Z'});assert.equal(response.status,200);
  response=await request('/api/jobs','POST',{title:'Video tidak diizinkan'},{Origin:'https://example.com'});assert.equal(response.status,403);
- response=await request('/api/jobs','POST',{title:'abc'});assert.equal(response.status,400);
+ response=await request('/api/jobs','POST',{title:'ab'});assert.equal(response.status,400);
  response=await request(`/api/jobs/${job.id}`,'DELETE',{});assert.equal(response.status,200);assert.equal(f.store.get(job.id).state,'cancelled');
  const folder=path.join(f.root,'hasil','contoh-video');mkdirSync(folder,{recursive:true});writeFileSync(path.join(folder,'video.mp4'),'0123456789');
  response=await request('/media/contoh-video/video.mp4','GET',undefined,{Range:'bytes=2-5'});assert.equal(response.status,206);assert.equal(await response.text(),'2345');assert.equal(response.headers.get('content-range'),'bytes 2-5/10');
