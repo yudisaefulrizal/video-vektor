@@ -10,7 +10,7 @@ import {failureDetails} from './process-output.mjs';
 import {AGENTS,DEFAULT_AGENT,resolveAgent} from './agent-session.mjs';
 import {DEFAULT_STYLE,listStyles,resolveStyle} from './styles.mjs';
 
-export const STEPS=['Folder proyek','Pra-produksi','Narasi','Kode animasi','Thumbnail','Render video','Gabungkan audio','Simpan & bersihkan'];
+export const STEPS=['Folder proyek','Pra-produksi','Narasi','Visual & animasi','Thumbnail','Render video','Gabungkan audio','Simpan & bersihkan'];
 const isActive=job=>['running','stopping'].includes(job.state);
 const pending=job=>['queued','scheduled'].includes(job.state);
 const read=(file,fallback=null)=>{try{return readJson(file);}catch{return fallback;}};

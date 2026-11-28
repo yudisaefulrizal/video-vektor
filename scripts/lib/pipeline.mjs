@@ -12,7 +12,8 @@ export const FINAL_FILES=['video.mp4','narasi.wav','musik.wav','audio-final.wav'
 // Outputs of a title-based project; FINAL_FILES above belongs to the original cat film.
 export const PROJECT_FILES=['video.mp4','narasi.wav','musik.wav','audio-final.wav','pra-produksi.json','subtitle.srt'];
 export const THUMBNAIL_FILE='thumbnail.png';
-export const DOWNLOAD_FILES=[...new Set([...PROJECT_FILES,THUMBNAIL_FILE,...FINAL_FILES])];
+export const REPORT_FILE='laporan-aset.txt';
+export const DOWNLOAD_FILES=[...new Set([...PROJECT_FILES,THUMBNAIL_FILE,REPORT_FILE,...FINAL_FILES])];
 export const REVIEW_FILES=['storyboard.jpg','motion-review.jpg','poster.png','quality-report.json','shot-list.json'];
 const OLD_VERSION_OUTPUTS=['v1','cerita-kucing-v2.mp4','poster-v2.png','storyboard-v2.jpg'];
 export function paths(root=ROOT,projectId=process.env.PIPELINE_PROJECT_ID??PROJECT_ID){

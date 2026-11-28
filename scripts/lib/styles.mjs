@@ -17,12 +17,13 @@ export function parseStyle(text){
 export function loadStyle(id,root=ROOT){
  if(!ID.test(String(id)))throw new Error(`Nama gaya tidak valid: ${id}.`);
  const dir=path.join(root,'styles',id),file=path.join(dir,'style.md'),example=path.join(dir,'contoh');
- if(!existsSync(file))throw new Error(`Gaya visual tidak ditemukan: ${id}. Tambahkan styles/${id}/style.md.`);
+ if(!existsSync(file))throw new Error(`Gaya video tidak ditemukan: ${id}. Tambahkan styles/${id}/style.md.`);
  const missing=REQUIRED_EXAMPLE_FILES.filter(name=>!existsSync(path.join(example,name)));
  if(missing.length)throw new Error(`Gaya ${id} belum punya contoh lengkap: styles/${id}/contoh/${missing.join(', ')} tidak ada.`);
  const {meta,guide}=parseStyle(readFileSync(file,'utf8'));
  // The folder name is the style's name in the UI, the CLI and the prompt.
- return {id,name:id,description:meta.deskripsi||'',guide,dir,example,exampleRelative:path.relative(root,example)};
+ // mode 'aset': komponen tetap, agen mengisi data dan mengambil aset; bawaannya agen menulis kode adegan.
+ return {id,name:id,mode:meta.mode==='aset'?'aset':'kode',description:meta.deskripsi||'',guide,dir,example,exampleRelative:path.relative(root,example)};
 }
 
 export function listStyles(root=ROOT){

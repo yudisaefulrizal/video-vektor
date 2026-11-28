@@ -1,6 +1,6 @@
-# Gaya visual
+# Gaya video
 
-Setiap gaya adalah satu folder di sini. Nama folder adalah nama gaya, dan nama itu yang tampil di UI: huruf kecil, angka, dan tanda hubung, misalnya `vektor-kucing`. Gaya yang lengkap langsung muncul di pilihan **Gaya visual** pada UI dan bisa dipakai dengan `--style <id>`. Kode aplikasi tidak perlu diubah.
+Setiap gaya adalah satu folder di sini. Nama folder adalah nama gaya, dan nama itu yang tampil di UI: huruf kecil, angka, dan tanda hubung, misalnya `vektor-kucing`. Gaya yang lengkap langsung muncul di pilihan **Gaya video** pada UI dan bisa dipakai dengan `--style <id>`. Kode aplikasi tidak perlu diubah.
 
 ```text
 styles/<id>/
@@ -46,3 +46,11 @@ deskripsi: Stickman dan objek sederhana dengan garis spidol hitam tebal dan warn
 Nama gaya di UI adalah **nama foldernya**. `deskripsi` (opsional) menjadi keterangan di bawah pilihan. Isi setelah frontmatter dikirim ke agen sebagai panduan gaya, bersama contoh kodenya.
 
 Proyek menyimpan gayanya sendiri. Melanjutkan proyek tetap memakai gaya saat kodenya dibuat. Proyek yang dibuat sebelum fitur gaya ada memakai `vektor-kucing`.
+
+## Mode aset (`realistis`)
+
+Frontmatter `mode: aset` menandai gaya yang komponennya tetap. Agen tidak menulis kode adegan: ia mengambil footage
+lewat `scripts/aset.mjs`, memeriksa framenya, lalu mengisi `visual.json`. Suara latar diambil dari `audio-koleksi/`.
+Hasil proyek menyertakan `laporan-aset.txt` (sumber tiap scene, pemakaian cadangan, dan kredit).
+Perlu `yt-dlp`, `ffmpeg`, dan Google Chrome (untuk screenshot).
+

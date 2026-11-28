@@ -1,6 +1,6 @@
 # Video Vektor
 
-Tema → pra-produksi (judul, prompt thumbnail, naskah) → narasi → kode animasi Remotion + Three.js → thumbnail → video final. Produksi memakai satu sesi agen AI per proyek, Codex CLI, Claude Code CLI, atau Cline CLI, dengan cara pembuatan adegan yang mengacu pada contoh kode gaya visual terpilih (bawaan: video kucing yang sudah disetujui). Agen menulis ilustrasi, aksi objek, kamera, dan perpindahan adegan langsung dalam kode.
+Tema → pra-produksi (judul, prompt thumbnail, naskah) → narasi → kode animasi Remotion + Three.js → thumbnail → video final. Produksi memakai satu sesi agen AI per proyek, Codex CLI, Claude Code CLI, atau Cline CLI, dengan cara pembuatan adegan yang mengacu pada contoh kode gaya video terpilih (bawaan: video kucing yang sudah disetujui). Agen menulis ilustrasi, aksi objek, kamera, dan perpindahan adegan langsung dalam kode.
 
 ## Studio
 
@@ -13,7 +13,7 @@ Buka **http://localhost:8077**. `npm run dev` membuka aplikasi yang sama; port b
 Server internal renderer memakai port **8078**, terpisah dari port 3000 yang dapat dipakai dan dibersihkan otomatis oleh bridge WhatsApp Hermes. Pengaturan ini ada di `remotion.config.ts`.
 
 - Masukkan tema, pilih mulai sekarang atau jadwalkan dalam WIB.
-- Pilih **Agen AI** (Codex, Claude, atau Cline), **Skill pra-produksi**, dan **Gaya visual** untuk setiap video.
+- Pilih **Agen AI** (Codex, Claude, atau Cline), **Skill pra-produksi**, dan **Gaya video** untuk setiap video.
 - Pantau tahap produksi, aktivitas sesi agen, dan jumlah frame selesai melalui **WebSocket**.
 - Atur **Timeout (menit)** sebelum mulai atau ubah dan simpan saat pekerjaan berjalan. **0 berarti tanpa batas**. Batas dihitung sejak pekerjaan dimulai; tidak ada batas tetap 20 menit atau batas maksimum lain dari aplikasi.
 - Tekan **Stop** untuk menghentikan pekerjaan beserta proses turunannya. Jika proses belum keluar, tersedia **Paksa Stop**. Pekerjaan yang dihentikan tidak diulang otomatis.
@@ -49,7 +49,7 @@ Catatan keamanan: Codex berjalan dalam sandbox `workspace-write`. Claude Code CL
 1. Membuat folder proyek `<kode-gaya>-<kode-skill>-<tema>`.
 2. Dalam satu sesi agen, menjalankan skill pra-produksi terpilih dan menyimpan hasilnya ke `hasil/<id>/pra-produksi.json` berisi `judul`, `prompt_thumbnail`, dan `naskah`. Berkas skill tidak diedit agen.
 3. Menjalankan helper audio untuk narasi, timing kata, transkrip audio SRT, dan musik. Pipeline video hanya memakai properti `naskah`.
-4. Melanjutkan sesi yang sama untuk menulis kode adegan berdasarkan naskah dan timing, memakai contoh kode gaya visual terpilih (`styles/<gaya>/contoh/`) sebagai acuan dan titik awal. Setiap proyek memiliki sumber Remotion sendiri dan menyimpan gaya serta skill-nya. Dalam sesi ini agen juga menulis `Thumbnail.tsx` berdasarkan `prompt_thumbnail`.
+4. Melanjutkan sesi yang sama untuk menulis kode adegan berdasarkan naskah dan timing, memakai contoh kode gaya video terpilih (`styles/<gaya>/contoh/`) sebagai acuan dan titik awal. Setiap proyek memiliki sumber Remotion sendiri dan menyimpan gaya serta skill-nya. Dalam sesi ini agen juga menulis `Thumbnail.tsx` berdasarkan `prompt_thumbnail`.
 5. **Pembuatan thumbnail:** proses utama merender `Thumbnail.tsx` menjadi `thumbnail.png` (1920×1080).
 6. Proses utama merender seluruh durasi video dalam satu pemanggilan Remotion, dengan thumbnail sebagai frame pertama (satu frame; durasi dan audio tidak berubah). Progres frame dikirim ke UI melalui WebSocket.
 7. Menggabungkan gambar dan audio, menyimpan berkas final, membersihkan file sementara, lalu mengganti nama folder mengikuti `judul`.
@@ -75,9 +75,13 @@ Video baru memakai narasi untuk menjelaskan dan animasi untuk memperlihatkan. Ad
 
 Pipeline tidak otomatis menjalankan typecheck, pengujian, render sampel, storyboard, atau perencanaan ulang berdasarkan penilaian visual. Metadata dan kelengkapan video utuh tetap diperiksa untuk penggabungan dan penyimpanan. Pemeriksaan kualitas cerita dan gerakan dilakukan pengguna pada video final.
 
-## Gaya visual
+## Gaya video
 
 Setiap gaya adalah satu folder di `styles/` berisi `style.md` (nama, deskripsi, panduan untuk agen) dan `contoh/` (contoh kode Remotion yang disalin sebagai titik awal proyek). Gaya baru langsung muncul di UI tanpa mengubah kode. Gaya baru dimulai dari kerangka netral `styles/_kerangka/` (format saja) dan didefinisikan lewat aturan di `style.md`, bukan dengan meniru gaya lain. Panduan lengkap ada di [`styles/README.md`](styles/README.md). Gaya bawaan diatur dengan `STYLE` di `.env`.
+
+### Gaya video `realistis`
+
+Memakai cuplikan video asli (YouTube didahulukan, lalu video stok, foto, baru animasi) ditambah peta, grafik, dan animasi penjelas. Pra-produksi tetap memakai skill yang dipilih. Prosesnya otomatis penuh: agen mencari, memeriksa frame, dan memilih footage sendiri, **tanpa persetujuan manual**, jadi tonton dan cek `laporan-aset.txt` sebelum video ditayangkan. Suara latar berasal dari `audio-koleksi/`. Perlu `yt-dlp` dan Google Chrome selain kebutuhan biasa.
 
 ## Terminal
 
@@ -90,7 +94,7 @@ npm run video -- "Judul video" --agent claude
 # Pilih skill pra-produksi:
 npm run video -- "Tema video" --skill kurzgesagt
 
-# Pilih gaya visual (nama folder di styles/):
+# Pilih gaya video (nama folder di styles/):
 npm run video -- "Judul video" --style vektor-kucing
 
 # Lanjutkan proyek memakai naskah, sesi, kode, dan audio yang tersimpan:
@@ -173,7 +177,7 @@ Perintah ini hanya berjalan bila dipanggil. Preview/poster masuk folder laporan 
 - `scripts/lib/studio-store.mjs`: antrean, jadwal, Stop, dan pengaturan timeout.
 - `scripts/studio-server.mjs` dan `studio/`: UI lokal, API kontrol, dan WebSocket status.
 - `scripts/lib/pipeline.mjs`: cache, lock, proses, publish, dan cleanup yang sudah ada.
-- `styles/<gaya>/`: panduan (`style.md`) dan contoh kode (`contoh/`) setiap gaya visual. `styles/vektor-kucing/contoh/` adalah sumber video kucing yang disetujui. `styles/_kerangka/` berisi format wajib tanpa tampilan gaya apa pun, sebagai titik awal gaya baru. Lihat `styles/README.md` untuk menambah gaya.
+- `styles/<gaya>/`: panduan (`style.md`) dan contoh kode (`contoh/`) setiap gaya video. `styles/vektor-kucing/contoh/` adalah sumber video kucing yang disetujui. `styles/_kerangka/` berisi format wajib tanpa tampilan gaya apa pun, sebagai titik awal gaya baru. Lihat `styles/README.md` untuk menambah gaya.
 - `src/generic/`: renderer lama untuk proyek berbasis rencana JSON.
 
 Font disertakan beserta lisensinya. Audio, video, cache, dan antrean lokal tidak diunggah ke repositori. Ilustrasi dibuat sendiri; aset Kurzgesagt tidak digunakan.

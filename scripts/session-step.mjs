@@ -1,6 +1,6 @@
 import path from 'node:path';
 import {copyFileSync,cpSync,existsSync,mkdirSync,renameSync,rmSync,writeFileSync} from 'node:fs';
-import {ROOT,PROJECT_FILES,THUMBNAIL_FILE,checksum,command,publish,pythonFor,readJson,writeJson,tempEnvironment} from './lib/pipeline.mjs';
+import {ROOT,PROJECT_FILES,THUMBNAIL_FILE,REPORT_FILE,checksum,command,publish,pythonFor,readJson,writeJson,tempEnvironment} from './lib/pipeline.mjs';
 import {ensureProject,projectPaths,projectEnvironment,loadEnvironment} from './lib/project.mjs';
 import {renderPicture,verifyPicture,verifyOutput} from './lib/media.mjs';
 import {assemble} from './assemble.mjs';
@@ -10,6 +10,8 @@ import {loadPreProduction} from './lib/pre-production.mjs';
 import {hasThumbnail,pictureEntry,renderThumbnail,visualFingerprint} from './lib/thumbnail.mjs';
 import {updateProgress} from './lib/progress.mjs';
 import {agentLabel,DEFAULT_AGENT} from './lib/agent-session.mjs';
+import {loadStyle,DEFAULT_STYLE} from './lib/styles.mjs';
+import {siapkanRender,tulisLaporan} from './aset/mode.mjs';
 
 loadEnvironment();
 const args=process.argv.slice(2),value=flag=>args[args.indexOf(flag)+1];
@@ -24,6 +26,7 @@ const env={...projectEnvironment(p),...tempEnvironment(runtime,stage),PIPELINE_A
 const stop=()=>controller.abort();process.on('SIGTERM',stop);process.on('SIGINT',stop);
 const signal=controller.signal,report=(step,message,extra={})=>{console.log(message);updateProgress(p,{step,message,...extra});};
 const timeline=()=>readJson(p.timeline);
+const assetMode=()=>loadStyle(meta.style??DEFAULT_STYLE).mode==='aset';
 let partial;
 function picture(){
  pictureEntry(p.source);const visual=visualFingerprint(p);
@@ -46,13 +49,15 @@ try{
   copyFileSync(p.timeline,path.join(p.source,'timeline.json'));
   copyFileSync(path.join(stage,'kucing.id.srt'),path.join(p.cache,'subtitle.srt'));
   writeFileSync(path.join(p.source,'Root.tsx'),`import React from 'react';\nimport {Composition} from 'remotion';\nimport {Film,VisualFilm} from './Film';\nimport timeline from './timeline.json';\nexport const Root:React.FC=()=> <>\n<Composition id="ProjectFilm" component={Film} durationInFrames={timeline.durationInFrames} fps={timeline.fps} width={1920} height={1080}/>\n<Composition id="ProjectVisual" component={VisualFilm} durationInFrames={timeline.durationInFrames} fps={timeline.fps} width={1920} height={1080}/>\n</>;\n`);
-  report(4,`${agentLabel(session.agent??DEFAULT_AGENT)} menyusun kode adegan Remotion + Three.js dalam sesi yang sama.`);
+  report(4,`${agentLabel(session.agent??DEFAULT_AGENT)} ${assetMode()?'mencari dan memeriksa footage, lalu menyusun animasi':'menyusun kode adegan Remotion + Three.js'} dalam sesi yang sama.`);
  }else if(stageName==='thumbnail'){
   report(5,'Membuat thumbnail video.');
   rmSync(p.thumbnail,{force:true});
   await renderThumbnail({source:p.source,output:p.thumbnail,publicDir:p.publicDir,env,signal});
   report(5,'Thumbnail siap dan dipasang pada frame pertama video.');
  }else if(stageName==='render'){
+  // Memvalidasi rencana visual, menulis data aset ke kode proyek, dan mencampur suara latar.
+  if(assetMode())await siapkanRender(p,{signal,env});
   const t=timeline(),{visual,file}=picture();
   if(existingVideo(visual)){report(6,'Gambar final yang sama masih tersedia.',{render:{completed:t.durationInFrames,total:t.durationInFrames}});}
   else if(!session.force&&existsSync(file)){verifyPicture(file,t);report(6,'Gambar video utuh sudah tersedia.',{render:{completed:t.durationInFrames,total:t.durationInFrames}});}
@@ -78,6 +83,7 @@ try{
    if(!existsSync(p.thumbnail))throw new Error('Thumbnail belum tersedia. Jalankan tahap thumbnail terlebih dahulu.');
    copyFileSync(p.thumbnail,path.join(stage,THUMBNAIL_FILE));finals.push(THUMBNAIL_FILE);
   }
+  if(assetMode()){await tulisLaporan(p,path.join(stage,REPORT_FILE));finals.push(REPORT_FILE);}
   const subtitle=path.join(stage,'kucing.id.srt');if(existsSync(subtitle))renameSync(subtitle,path.join(stage,'subtitle.srt'));else copyFileSync(path.join(p.cache,'subtitle.srt'),path.join(stage,'subtitle.srt'));
   signal.throwIfAborted();report(8,'Menyimpan hasil final dan membersihkan file sementara.');
   writeJson(path.join(stage,'build-manifest.json'),{version:5,sourceMode:'authored-remotion',title:meta.title,projectId:p.id,visual,files:Object.fromEntries(finals.map(name=>[name,checksum(path.join(stage,name))]))});
