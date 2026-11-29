@@ -52,13 +52,17 @@ async def main():
         meta_path = target.with_suffix('.meta.json')
         signature = hashlib.sha256(json.dumps({'text': scene['audio_text'], 'voice': VOICE, 'rate': RATE}, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         valid = False
+        # Narration from "upgrade audio" stays as long as its sentence is unchanged.
+        upgraded = None
         if target.exists() and timing_path.exists():
             if meta_path.exists():
                 try:
                     metadata = json.loads(meta_path.read_text())
                 except json.JSONDecodeError:
                     metadata = {}
-                valid = metadata.get('signature') == signature and metadata.get('audio') == digest(target) and metadata.get('timing') == digest(timing_path)
+                if metadata.get('engine') == 'elevenlabs' and metadata.get('text') == scene['audio_text']:
+                    upgraded = {'engine': 'elevenlabs', 'text': scene['audio_text']}
+                valid = (upgraded is not None or metadata.get('signature') == signature) and metadata.get('audio') == digest(target) and metadata.get('timing') == digest(timing_path)
             else:
                 # Adopt the already approved, matching cached narration once.
                 old = previous['scenes'][i] if i < len(previous['scenes']) else {}
@@ -87,7 +91,7 @@ async def main():
                     if attempt == 2:
                         raise
                     await asyncio.sleep(2)
-        atomic_text(meta_path, json.dumps({'signature': signature, 'audio': digest(target), 'timing': digest(timing_path)}, indent=2))
+        atomic_text(meta_path, json.dumps({**(upgraded if valid and upgraded else {'signature': signature}), 'audio': digest(target), 'timing': digest(timing_path)}, indent=2))
         words = json.loads(timing_path.read_text())
         duration = float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1',str(target)]))
         # Cut TTS container silence; keep a natural 0.25-second spoken breath.

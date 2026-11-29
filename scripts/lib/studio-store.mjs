@@ -22,7 +22,7 @@ export class StudioStore{
   this.root=root;this.now=now;this.base=path.join(root,'.cache/video-pipeline');
   this.file=path.join(this.base,'studio/jobs.json');
   this.jobs=read(this.file,[]);if(!Array.isArray(this.jobs))throw new Error('Data antrean studio tidak valid.');
-  this.launch=launch??(job=>spawn(process.execPath,[path.join(ROOT,'scripts/video.mjs'),'--title',job.title,'--id',job.projectId,'--timeout',String(job.timeoutSeconds??0),...(job.agent?['--agent',job.agent]:[]),...(job.style?['--style',job.style]:[]),...(job.skill?['--skill',job.skill]:[]),...(job.notes?['--notes',job.notes]:[])],{cwd:root,env:{...process.env,PIPELINE_JOB_ID:job.id},stdio:['ignore','pipe','pipe'],detached:false}));
+  this.launch=launch??(job=>spawn(process.execPath,[...(job.kind==='upgrade'?[path.join(ROOT,'scripts/upgrade-audio.mjs'),'--project',job.projectId]:[path.join(ROOT,'scripts/video.mjs'),'--title',job.title,'--id',job.projectId,'--timeout',String(job.timeoutSeconds??0),...(job.agent?['--agent',job.agent]:[]),...(job.style?['--style',job.style]:[]),...(job.skill?['--skill',job.skill]:[]),...(job.notes?['--notes',job.notes]:[])])],{cwd:root,env:{...process.env,PIPELINE_JOB_ID:job.id},stdio:['ignore','pipe','pipe'],detached:false}));
   this.closing=false;this.child=null;this.deleting=new Set();
  }
  save(){writeJson(this.file,this.jobs);}
@@ -55,6 +55,15 @@ export class StudioStore{
   const source=this.validateTitle(title,choice),when=this.schedule(scheduledAt);
   if(this.jobs.some(job=>job.projectId===source.projectId&&(pending(job)||isActive(job))))throw new StudioError('Proyek ini sudah ada dalam antrean atau sedang diproses.',409);
   const job={id:randomUUID(),...source,notes:this.notes(notes),timeoutSeconds:this.timeout(timeoutSeconds),agent:this.agent(agent),...choice,scheduledAt:when,state:when?'scheduled':'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null};
+  this.jobs.push(job);this.save();return job;
+ }
+ upgrade(projectId){
+  const result=this.results().find(r=>r.id===projectId);
+  if(!result)throw new StudioError('Video tidak ditemukan.',404);
+  if(!result.upgrade)throw new StudioError('Proyek ini tidak bisa di-upgrade karena data atau kode proyeknya tidak lengkap.',409);
+  if(this.deleting.has(projectId))throw new StudioError('Proyek sedang dihapus.',409);
+  if(this.jobs.some(job=>job.projectId===projectId&&(pending(job)||isActive(job)))||this.external()?.projectId===projectId)throw new StudioError('Proyek ini sudah ada dalam antrean atau sedang diproses.',409);
+  const job={id:randomUUID(),kind:'upgrade',title:result.title,projectId,timeoutSeconds:0,scheduledAt:null,state:'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null};
   this.jobs.push(job);this.save();return job;
  }
  get(id){const job=this.jobs.find(job=>job.id===id);if(!job)throw new StudioError('Pekerjaan tidak ditemukan.',404);return job;}
@@ -162,7 +171,8 @@ export class StudioStore{
    const pre=read(path.join(folder,'pra-produksi.json'));
    const files=DOWNLOAD_FILES.filter(name=>existsSync(path.join(folder,name))&&!lstatSync(path.join(folder,name)).isSymbolicLink());
    const poster=existsSync(path.join(cache,'reports/poster.png'))||e.name==='kucing-tidak-berguna'&&existsSync(path.join(this.base,'reports/poster.png'));
-   return [{id:e.name,title,promptThumbnail:typeof pre?.prompt_thumbnail==='string'?pre.prompt_thumbnail:null,updatedAt:new Date(statSync(video).mtimeMs).toISOString(),duration:timeline?timeline.durationInFrames/timeline.fps:null,size:statSync(video).size,files,poster}];
+   return [{id:e.name,title,promptThumbnail:typeof pre?.prompt_thumbnail==='string'?pre.prompt_thumbnail:null,updatedAt:new Date(statSync(video).mtimeMs).toISOString(),duration:timeline?timeline.durationInFrames/timeline.fps:null,size:statSync(video).size,files,poster,audio:meta?.audio??null,
+    upgrade:Boolean(meta&&timeline&&files.includes('pra-produksi.json')&&[path.join(folder,'source/index.ts'),path.join(folder,'source/timeline.json'),path.join(cache,'naskah.json')].every(existsSync))?{characters:(timeline.scenes??[]).reduce((n,s)=>n+String(s.audio_text??'').length,0)}:null}];
   }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
  }
  external(){

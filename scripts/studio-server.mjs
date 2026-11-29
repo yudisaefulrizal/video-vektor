@@ -82,6 +82,8 @@ export function createStudioServer({root=ROOT,store=new StudioStore({root}),star
    if(req.method==='POST'&&pathname==='/api/jobs'){const job=store.create(await body(req));json(res,{job},201);store.tick();broadcast();return;}
    const projectRoute=/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,71})$/.exec(pathname);
    if(req.method==='DELETE'&&projectRoute){await body(req);const project=await store.removeProject(projectRoute[1]);json(res,{project});store.tick();broadcast();return;}
+   const upgradeRoute=/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,71})\/upgrade-audio$/.exec(pathname);
+   if(req.method==='POST'&&upgradeRoute){await body(req);const job=store.upgrade(upgradeRoute[1]);json(res,{job},201);store.tick();broadcast();return;}
    const jobRoute=/^\/api\/jobs\/([a-z0-9-]+)(\/retry|\/stop)?$/.exec(pathname);
    if(jobRoute){
     let job;

@@ -12,6 +12,7 @@
     "score": "node scripts/artifacts.mjs score",
     "video": "node scripts/video.mjs",
     "render": "node scripts/video.mjs",
+    "upgrade-audio": "node scripts/upgrade-audio.mjs",
     "render:preview": "node scripts/artifacts.mjs preview",
     "still": "node scripts/artifacts.mjs still",
     "check": "node scripts/check.mjs",

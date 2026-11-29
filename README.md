@@ -85,6 +85,10 @@ Memakai cuplikan video asli (YouTube didahulukan, lalu video stok, foto, baru an
 
 Gaya `realistis-no-backsound` sama persis, hanya tanpa suara latar; efek transisi dan kemunculan tetap ada.
 
+## Upgrade audio (ElevenLabs)
+
+Produksi biasa tetap memakai Edge TTS. Untuk video yang layak ditingkatkan, buka hasilnya di studio lalu tekan **Upgrade audio** (atau `npm run upgrade-audio -- --project <id>`). Isi `apikey_elevenlabs` dan `voiceId` di `.env`. Claude menambahkan tag intonasi tanpa mengubah kata, lalu video dirender ulang dari kode proyek mengikuti durasi suara baru. Hasil lama baru diganti kalau semuanya berhasil. Audio tiap kalimat disimpan, jadi mengulang upgrade yang gagal tidak memakai kuota untuk kalimat yang sudah jadi.
+
 ## Terminal
 
 ```bash
