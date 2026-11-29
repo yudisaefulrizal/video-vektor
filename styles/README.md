@@ -52,5 +52,7 @@ Proyek menyimpan gayanya sendiri. Melanjutkan proyek tetap memakai gaya saat kod
 Frontmatter `mode: aset` menandai gaya yang komponennya tetap. Agen tidak menulis kode adegan: ia mengambil footage
 lewat `scripts/aset.mjs`, memeriksa framenya, lalu mengisi `visual.json`. Suara latar diambil dari `audio-koleksi/`.
 Hasil proyek menyertakan `laporan-aset.txt` (sumber tiap scene, pemakaian cadangan, dan kredit).
+Gaya turunan cukup berisi `style.md` dengan `induk: <gaya>`: contoh dan panduan induknya dipakai, dan isi `style.md`
+turunan ditambahkan sesudahnya. `latar: tidak` menghilangkan suara latar (efek tetap ada).
 Perlu `yt-dlp`, `ffmpeg`, dan Google Chrome (untuk screenshot).
 

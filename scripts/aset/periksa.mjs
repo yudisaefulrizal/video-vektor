@@ -16,6 +16,6 @@ export async function periksa(id, data, {dir, keluar}) {
   catat(id, {...data, diperiksa: data.sidik}, dir);
   return {
     id, lihat: data.media === 'peta' ? null : lihat, media: data.media, lebar: data.lebar, tinggi: data.tinggi, durasi: data.durasi, sumber: data.sumber,
-    wajib: data.media === 'peta' ? 'Pastikan nama dan sumber wilayah benar.' : 'Buka berkas "lihat" dengan alat baca gambar, lalu nilai: relevan, subjek benar, tanpa watermark, tidak tertutup teks.',
+    wajib: data.media === 'peta' ? 'Pastikan nama dan sumber wilayah benar.' : 'Buka berkas "lihat" dengan alat baca gambar, lalu nilai: relevan, subjek benar, tanpa watermark, tidak tertutup teks, tidak ada wanita tanpa kerudung (kalau ada orang, cek juga satu frame per detik).',
   };
 }

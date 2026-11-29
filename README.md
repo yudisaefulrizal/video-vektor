@@ -83,6 +83,8 @@ Setiap gaya adalah satu folder di `styles/` berisi `style.md` (nama, deskripsi, 
 
 Memakai cuplikan video asli (YouTube didahulukan, lalu video stok, foto, baru animasi) ditambah peta, grafik, dan animasi penjelas. Pra-produksi tetap memakai skill yang dipilih. Prosesnya otomatis penuh: agen mencari, memeriksa frame, dan memilih footage sendiri, **tanpa persetujuan manual**, jadi tonton dan cek `laporan-aset.txt` sebelum video ditayangkan. Suara latar berasal dari `audio-koleksi/`. Perlu `yt-dlp` dan Google Chrome selain kebutuhan biasa.
 
+Gaya `realistis-no-backsound` sama persis, hanya tanpa suara latar; efek transisi dan kemunculan tetap ada.
+
 ## Terminal
 
 ```bash

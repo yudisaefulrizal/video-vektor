@@ -30,3 +30,9 @@ test('background audio comes from the collection and the report lists sources an
  const text=isiLaporan(susunScene(timeline,rencana({cadangan:'Video tidak lolos.'}),{a:klip}),pilihLatar({suasana:'alam'}));
  assert.match(text,/contoh\.test/);assert.match(text,/CADANGAN: Video tidak lolos/);assert.match(text,/Suara latar/);
 });
+test('the no-backsound variant shares the realistic style but drops background audio',()=>{
+ const asli=loadStyle('realistis'),tanpa=loadStyle('realistis-no-backsound');
+ assert.equal(tanpa.mode,'aset');assert.equal(tanpa.example,asli.example);assert(tanpa.guide.startsWith(asli.guide));
+ assert.equal(asli.latar,true);assert.equal(tanpa.latar,false);
+ assert.doesNotMatch(isiLaporan(susunScene(timeline,rencana(),{a:klip}),null),/Suara latar/);
+});

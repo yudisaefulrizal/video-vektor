@@ -22,6 +22,7 @@ Tidak ada manusia yang memeriksa sebelum render. Untuk setiap aset jalankan `per
 - Sisi terpendek minimal 720 px.
 - Tanpa watermark, subtitle tertanam, atau elemen yang menutupi subjek.
 - Masih berlaku untuk waktu kejadian yang dibahas.
+- Tidak menampilkan wanita tanpa kerudung, termasuk di latar belakang, sekilas, atau di layar, poster, dan foto di dalam gambar. Ini berlaku untuk video, foto, dan screenshot. Kalau ada, `tolak` dan cari footage lain; boleh juga memotong rentang waktu lain yang bersih, lalu periksa ulang. Pada cuplikan berisi orang, 9 frame bisa melewatkan sebagian: ekstrak juga satu frame per detik dengan ffmpeg ke folder lembar periksa dan lihat semuanya. Kalau tidak terlihat jelas, anggap tidak lolos. Kalau tidak ada pengganti yang bersih, ikuti urutan cadangan.
 
 Kalau ragu, `tolak` dan cari yang lain. Jangan menampilkan cuplikan suatu tempat atau peristiwa seolah-olah tempat atau peristiwa lain, termasuk saat label nama tampil di layar. Jangan membuat angka, kutipan, atau sumber karangan.
 

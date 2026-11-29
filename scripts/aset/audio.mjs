@@ -1,4 +1,4 @@
-// Suara latar dan efek gaya realistis dari audio-koleksi/. Hasilnya menggantikan score.wav.
+// Suara latar (opsional) dan efek gaya mode aset dari audio-koleksi/. Hasilnya menggantikan score.wav.
 import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {ROOT, readJson, command} from '../lib/pipeline.mjs';
@@ -31,12 +31,15 @@ export function titikMuncul(scenes, fps) {
 // assemble.mjs mengalikan score.wav dengan 0.34, jadi tingkat di sini dibagi angka itu.
 // Latar maksimal 10%: cukup samar di bawah narasi.
 const GAIN = 0.34;
-export async function buatSkorRealistis({scenes, fps, frames, rencana, output, signal, env, koleksi = KOLEKSI}) {
+export async function buatSkorRealistis({scenes, fps, frames, rencana, output, signal, env, koleksi = KOLEKSI, pakaiLatar = true}) {
   const total = frames / fps;
-  const lagu = pilihLatar(rencana, koleksi);
+  const lagu = pakaiLatar ? pilihLatar(rencana, koleksi) : null;
   const efek = Object.values(daftarAudio(koleksi)).filter((a) => a.peran);
-  const masukan = ['-stream_loop', '-1', '-i', path.join(koleksi, lagu.file)];
-  const saring = [`[0:a]atrim=duration=${total},aresample=48000,volume=${(0.1 / GAIN).toFixed(4)},afade=t=in:st=0:d=1,afade=t=out:st=${Math.max(0, total - 2)}:d=2[latar]`];
+  // Tanpa lagu, dasarnya hening supaya score.wav tetap sepanjang video.
+  const masukan = lagu ? ['-stream_loop', '-1', '-i', path.join(koleksi, lagu.file)] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
+  const saring = [lagu
+    ? `[0:a]atrim=duration=${total},aresample=48000,volume=${(0.1 / GAIN).toFixed(4)},afade=t=in:st=0:d=1,afade=t=out:st=${Math.max(0, total - 2)}:d=2[latar]`
+    : `[0:a]atrim=duration=${total}[latar]`];
   const label = ['[latar]'];
   for (const [peran, waktu, volume] of [
     ['transisi', scenes.slice(1).map((s) => s.dari / fps), 0.16],

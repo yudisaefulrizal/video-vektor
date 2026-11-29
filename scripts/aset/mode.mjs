@@ -5,8 +5,11 @@ import {pathToFileURL} from 'node:url';
 import {readJson, writeJson} from '../lib/pipeline.mjs';
 import {bacaJson} from './simpan-aset.mjs';
 import {buatSkorRealistis, pilihLatar} from './audio.mjs';
+import {loadStyle, DEFAULT_STYLE} from '../lib/styles.mjs';
 
 export const LAPORAN = 'laporan-aset.txt';
+
+const pakaiLatar = (p) => loadStyle(readJson(p.metadata).style ?? DEFAULT_STYLE).latar;
 
 export async function bacaRencana(p) {
   // Modul penyusun diambil dari kode proyek agar validasi sama dengan yang dirender.
@@ -14,7 +17,7 @@ export async function bacaRencana(p) {
   const timeline = readJson(p.timeline), visual = readJson(path.join(p.source, 'visual.json'));
   const daftar = bacaJson(path.join(p.publicDir, 'daftar-aset.json'));
   const galat = periksaRencana(timeline, visual, daftar);
-  if (!galat.length) try { pilihLatar(visual); } catch (error) { galat.push(error.message); }
+  if (!galat.length && pakaiLatar(p)) try { pilihLatar(visual); } catch (error) { galat.push(error.message); }
   return {timeline, visual, daftar, galat, scenes: galat.length ? [] : susunScene(timeline, visual, daftar)};
 }
 
@@ -23,7 +26,7 @@ export async function siapkanRender(p, {signal, env} = {}) {
   if (data.galat.length) throw new Error(`Rencana visual belum lengkap:\n${data.galat.join('\n')}`);
   const dipakai = new Set(data.visual.scenes.map((s) => s.aset?.id).filter(Boolean));
   writeJson(path.join(p.source, 'aset.json'), Object.fromEntries(Object.entries(data.daftar).filter(([id]) => dipakai.has(id))));
-  await buatSkorRealistis({scenes: data.scenes, fps: data.timeline.fps, frames: data.timeline.durationInFrames, rencana: data.visual, output: path.join(p.publicDir, 'audio/score.wav'), signal, env});
+  await buatSkorRealistis({scenes: data.scenes, fps: data.timeline.fps, frames: data.timeline.durationInFrames, rencana: data.visual, output: path.join(p.publicDir, 'audio/score.wav'), signal, env, pakaiLatar: pakaiLatar(p)});
 }
 
 export function isiLaporan(scenes, lagu) {
@@ -38,12 +41,12 @@ export function isiLaporan(scenes, lagu) {
     if (s.grafik) kredit.add(s.grafik.sumber);
     else if (v) kredit.add([v.kredit, v.sumber].filter(Boolean).join(' — '));
   });
-  kredit.add([lagu.kredit, `Suara latar: ${lagu.judul} (${lagu.sumber})`].filter(Boolean).join(' — '));
+  if (lagu) kredit.add([lagu.kredit, `Suara latar: ${lagu.judul} (${lagu.sumber})`].filter(Boolean).join(' — '));
   return [...baris, '', 'KREDIT', ...[...kredit].filter(Boolean)].join('\n') + '\n';
 }
 
 export async function tulisLaporan(p, file) {
   const data = await bacaRencana(p);
   if (data.galat.length) throw new Error(data.galat.join('\n'));
-  writeFileSync(file, isiLaporan(data.scenes, pilihLatar(data.visual)));
+  writeFileSync(file, isiLaporan(data.scenes, pakaiLatar(p) ? pilihLatar(data.visual) : null));
 }
