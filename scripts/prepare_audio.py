@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FPS = 30
 VOICE = os.environ.get('TTS_VOICE', 'id-ID-ArdiNeural')
 RATE = os.environ.get('TTS_RATE', '-5%')
+ENGINE = os.environ.get('TTS_ENGINE', 'edge')
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -60,14 +61,18 @@ async def main():
                     metadata = json.loads(meta_path.read_text())
                 except json.JSONDecodeError:
                     metadata = {}
-                if metadata.get('engine') == 'elevenlabs' and metadata.get('text') == scene['audio_text']:
+                if ENGINE == 'elevenlabs' and metadata.get('engine') == 'elevenlabs' and metadata.get('text') == scene['audio_text']:
                     upgraded = {'engine': 'elevenlabs', 'text': scene['audio_text']}
                 valid = (upgraded is not None or metadata.get('signature') == signature) and metadata.get('audio') == digest(target) and metadata.get('timing') == digest(timing_path)
             else:
                 # Adopt the already approved, matching cached narration once.
                 old = previous['scenes'][i] if i < len(previous['scenes']) else {}
                 valid = old.get('audio_text') == scene['audio_text']
+        if ENGINE == 'elevenlabs' and upgraded is None:
+            valid = False
         if not valid:
+            if ENGINE == 'elevenlabs':
+                raise RuntimeError(f'ElevenLabs narration for scene {i+1} is missing or changed')
             import edge_tts
             for attempt in range(3):
                 try:

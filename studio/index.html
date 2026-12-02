@@ -37,6 +37,7 @@
             <div class="agent-field"><label for="agent">Agen AI</label><select id="agent" name="agent" aria-describedby="agent-hint"><option value="codex">Codex</option><option value="claude">Claude</option><option value="cline">Cline</option><option value="agy">Antigravity (agy)</option></select><p id="agent-hint">Memakai login CLI masing-masing, tanpa API key.</p></div>
             <div class="agent-field"><label for="skill">Skill pra-produksi</label><select id="skill" name="skill" aria-describedby="skill-hint"></select><p id="skill-hint">Menentukan gaya naskah, judul, dan thumbnail.</p></div>
             <div class="agent-field"><label for="style">Gaya video</label><select id="style" name="style" aria-describedby="style-hint"></select><p id="style-hint">Gaya baru ditambahkan sebagai folder di styles/.</p></div>
+            <div class="agent-field"><label for="audio">Suara narasi</label><select id="audio" name="audio" aria-describedby="audio-hint"><option value="edge" selected>Edge TTS</option><option value="elevenlabs">ElevenLabs</option></select><p id="audio-hint">ElevenLabs memakai kuota akun Anda.</p></div>
             <p id="form-error" class="form-error" role="alert" hidden></p>
             <button id="submit-button" class="button button-primary submit-button" type="submit"><span id="submit-label">Buat video</span><span data-icon="arrow-right"></span></button>
           </form>

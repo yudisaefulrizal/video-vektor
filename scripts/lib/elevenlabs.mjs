@@ -1,8 +1,8 @@
-// Narasi ElevenLabs untuk fitur "Upgrade audio": tag intonasi, audio, dan waktu tiap kata.
+// Narasi ElevenLabs (pilihan saat membuat video dan "Upgrade audio"): tag intonasi, audio, dan waktu tiap kata.
 import {createHash} from 'node:crypto';
-import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
+import {copyFileSync,existsSync,mkdirSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {command,readJson,writeJson} from './pipeline.mjs';
+import {checksum,command,readJson,writeJson} from './pipeline.mjs';
 
 export function pengaturan(env=process.env){
  const key=env.apikey_elevenlabs?.trim(),voice=env.voiceId?.trim();
@@ -46,4 +46,33 @@ export async function suara(teks,{simpanan,setelan,signal,ambil=fetch}){
  if(!data.audio_base64||!words.length)throw new Error('ElevenLabs tidak mengirim audio atau waktu kata.');
  mkdirSync(simpanan,{recursive:true});writeFileSync(audio,Buffer.from(data.audio_base64,'base64'));writeJson(waktu,words);
  return {audio,words,baru:true};
+}
+
+export const SUARA={edge:'Edge TTS',elevenlabs:'ElevenLabs'};
+export function pilihSuara(value){
+ const id=String(value||'edge').trim().toLowerCase();
+ if(!Object.hasOwn(SUARA,id))throw new Error(`Suara narasi tidak dikenal: ${value}. Pilih edge atau elevenlabs.`);
+ return id;
+}
+const berkas=(audioDir,i,akhiran)=>path.join(audioDir,`scene-${i+1}.${akhiran}`);
+// Menaruh audio dan waktu kata tiap kalimat di audioDir; prepare_audio.py lalu menyusun timeline-nya.
+export async function siapkanNarasi({teks,audioDir,simpanan,signal,cwd,lapor,setelan=pengaturan()}){
+ const fileTag=path.join(simpanan,'tag.json');let bertag;
+ try{const lama=readJson(fileTag);if(JSON.stringify(lama.asli)===JSON.stringify(teks))bertag=lama.bertag;}catch{}
+ if(!bertag){
+  lapor('Claude menambahkan tag intonasi.');
+  try{bertag=await beriTag(teks,{signal,cwd});writeJson(fileTag,{asli:teks,bertag});}
+  catch(error){signal?.throwIfAborted();console.warn(`Tag intonasi gagal, narasi dibuat tanpa tag: ${error.message}`);bertag=teks;}
+ }
+ mkdirSync(audioDir,{recursive:true});
+ for(const [i,isi] of bertag.entries()){
+  signal?.throwIfAborted();lapor(`Membuat suara ElevenLabs, kalimat ${i+1} dari ${bertag.length}.`);
+  const hasil=await suara(isi,{simpanan,setelan,signal}),audio=berkas(audioDir,i,'mp3'),waktu=berkas(audioDir,i,'json');
+  copyFileSync(hasil.audio,audio);writeJson(waktu,hasil.words);
+  writeJson(berkas(audioDir,i,'meta.json'),{engine:'elevenlabs',text:teks[i],audio:checksum(audio),timing:checksum(waktu)});
+ }
+}
+// Memastikan tidak ada kalimat yang memakai suara lain, misalnya sisa produksi sebelumnya.
+export function narasiLengkap(teks,audioDir){
+ return teks.every((t,i)=>{try{const m=readJson(berkas(audioDir,i,'meta.json'));return m.engine==='elevenlabs'&&m.text===t;}catch{return false;}});
 }

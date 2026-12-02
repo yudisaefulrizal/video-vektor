@@ -8,6 +8,7 @@ import {projectId as findOrNameProject,belongsTo} from './project.mjs';
 import {signalProcessTree,waitForProcesses} from './process-tree.mjs';
 import {failureDetails} from './process-output.mjs';
 import {AGENTS,DEFAULT_AGENT,resolveAgent} from './agent-session.mjs';
+import {pilihSuara,pengaturan} from './elevenlabs.mjs';
 import {DEFAULT_STYLE,listStyles,resolveStyle} from './styles.mjs';
 
 export const STEPS=['Folder proyek','Pra-produksi','Narasi','Visual & animasi','Thumbnail','Render video','Gabungkan audio','Simpan & bersihkan'];
@@ -22,7 +23,7 @@ export class StudioStore{
   this.root=root;this.now=now;this.base=path.join(root,'.cache/video-pipeline');
   this.file=path.join(this.base,'studio/jobs.json');
   this.jobs=read(this.file,[]);if(!Array.isArray(this.jobs))throw new Error('Data antrean studio tidak valid.');
-  this.launch=launch??(job=>spawn(process.execPath,[...(job.kind==='upgrade'?[path.join(ROOT,'scripts/upgrade-audio.mjs'),'--project',job.projectId]:[path.join(ROOT,'scripts/video.mjs'),'--title',job.title,'--id',job.projectId,'--timeout',String(job.timeoutSeconds??0),...(job.agent?['--agent',job.agent]:[]),...(job.style?['--style',job.style]:[]),...(job.skill?['--skill',job.skill]:[]),...(job.notes?['--notes',job.notes]:[])])],{cwd:root,env:{...process.env,PIPELINE_JOB_ID:job.id},stdio:['ignore','pipe','pipe'],detached:false}));
+  this.launch=launch??(job=>spawn(process.execPath,[...(job.kind==='upgrade'?[path.join(ROOT,'scripts/upgrade-audio.mjs'),'--project',job.projectId]:[path.join(ROOT,'scripts/video.mjs'),'--title',job.title,'--id',job.projectId,'--timeout',String(job.timeoutSeconds??0),...(job.agent?['--agent',job.agent]:[]),...(job.style?['--style',job.style]:[]),...(job.skill?['--skill',job.skill]:[]),...(job.audio?['--audio',job.audio]:[]),...(job.notes?['--notes',job.notes]:[])])],{cwd:root,env:{...process.env,PIPELINE_JOB_ID:job.id},stdio:['ignore','pipe','pipe'],detached:false}));
   this.closing=false;this.child=null;this.deleting=new Set();
  }
  save(){writeJson(this.file,this.jobs);}
@@ -50,11 +51,12 @@ export class StudioStore{
  agent(value){try{return resolveAgent(value);}catch(error){throw new StudioError(error.message);}}
  style(value){try{return resolveStyle(value);}catch(error){throw new StudioError(error.message);}}
  skill(value){try{return resolveSkill(value).id;}catch(error){throw new StudioError(error.message);}}
- create({title,notes='',scheduledAt,timeoutSeconds=0,agent,style,skill}={}){
+ voice(value){try{const id=pilihSuara(value);if(id==='elevenlabs')pengaturan();return id;}catch(error){throw new StudioError(error.message);}}
+ create({title,notes='',scheduledAt,timeoutSeconds=0,agent,style,skill,audio}={}){
   const choice={style:this.style(style),skill:this.skill(skill)};
   const source=this.validateTitle(title,choice),when=this.schedule(scheduledAt);
   if(this.jobs.some(job=>job.projectId===source.projectId&&(pending(job)||isActive(job))))throw new StudioError('Proyek ini sudah ada dalam antrean atau sedang diproses.',409);
-  const job={id:randomUUID(),...source,notes:this.notes(notes),timeoutSeconds:this.timeout(timeoutSeconds),agent:this.agent(agent),...choice,scheduledAt:when,state:when?'scheduled':'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null};
+  const job={id:randomUUID(),...source,notes:this.notes(notes),timeoutSeconds:this.timeout(timeoutSeconds),agent:this.agent(agent),audio:this.voice(audio),...choice,scheduledAt:when,state:when?'scheduled':'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null};
   this.jobs.push(job);this.save();return job;
  }
  upgrade(projectId){

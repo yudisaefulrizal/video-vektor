@@ -11,6 +11,7 @@ import {hasThumbnail,pictureEntry,renderThumbnail,visualFingerprint} from './lib
 import {updateProgress} from './lib/progress.mjs';
 import {agentLabel,DEFAULT_AGENT} from './lib/agent-session.mjs';
 import {loadStyle,DEFAULT_STYLE} from './lib/styles.mjs';
+import {siapkanNarasi} from './lib/elevenlabs.mjs';
 import {siapkanRender,tulisLaporan} from './aset/mode.mjs';
 
 loadEnvironment();
@@ -44,7 +45,9 @@ try{
   writeJson(p.script,pre.naskah);writeJson(p.metadata,{...meta,title:pre.judul});updateProgress(p,{title:pre.judul});
   cpSync(path.join(ROOT,'public/fonts'),path.join(p.publicDir,'fonts'),{recursive:true});
   const python=existsSync(path.join(ROOT,'.venv/bin/python'))?path.join(ROOT,'.venv/bin/python'):'python3';
-  await command(python,[path.join(ROOT,'scripts/prepare_audio.py')],{env:{...env,PIPELINE_SCRIPT:p.script},signal});
+  const engine=meta.audio??'edge';
+  if(engine==='elevenlabs')await siapkanNarasi({teks:pre.naskah.map(s=>s.audio_text),audioDir:p.audioDir,simpanan:path.join(p.cache,'elevenlabs'),signal,cwd:stage,lapor:pesan=>report(3,pesan)});
+  await command(python,[path.join(ROOT,'scripts/prepare_audio.py')],{env:{...env,PIPELINE_SCRIPT:p.script,TTS_ENGINE:engine},signal});
   await command(pythonFor('numpy'),[path.join(ROOT,'scripts/score.py')],{env,signal});
   copyFileSync(p.timeline,path.join(p.source,'timeline.json'));
   copyFileSync(path.join(stage,'kucing.id.srt'),path.join(p.cache,'subtitle.srt'));

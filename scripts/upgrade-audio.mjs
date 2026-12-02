@@ -9,7 +9,7 @@ import {renderPicture,verifyOutput} from './lib/media.mjs';
 import {hasThumbnail,pictureEntry,visualFingerprint} from './lib/thumbnail.mjs';
 import {progressReporter,updateProgress} from './lib/progress.mjs';
 import {loadStyle,DEFAULT_STYLE} from './lib/styles.mjs';
-import {pengaturan,beriTag,suara} from './lib/elevenlabs.mjs';
+import {pengaturan,siapkanNarasi} from './lib/elevenlabs.mjs';
 import {siapkanRender,tulisLaporan} from './aset/mode.mjs';
 import {assemble} from './assemble.mjs';
 import {exportAudio} from './export-audio.mjs';
@@ -39,23 +39,9 @@ export async function upgradeAudio(id){
   cpSync(p.publicDir,publicDir,{recursive:true});
   runtime=runtimeDirectory(p);const stage=path.join(runtime,'stage');mkdirSync(stage);
   const baru={...p,publicDir,audioDir,timeline:path.join(kerja,'timeline.json')};
-  const env={...projectEnvironment(p),...tempEnvironment(runtime,stage),PIPELINE_AUTHORED_SOURCE:'1',PIPELINE_PUBLIC_DIR:publicDir,PIPELINE_WORK_DIR:kerja,PIPELINE_SCRIPT:p.script};
+  const env={...projectEnvironment(p),...tempEnvironment(runtime,stage),PIPELINE_AUTHORED_SOURCE:'1',PIPELINE_PUBLIC_DIR:publicDir,PIPELINE_WORK_DIR:kerja,PIPELINE_SCRIPT:p.script,TTS_ENGINE:'elevenlabs'};
   Object.assign(process.env,env);
-  const naskah=readJson(p.script),teks=naskah.map(s=>s.audio_text),simpanan=path.join(p.cache,'elevenlabs'),fileTag=path.join(simpanan,'tag.json');
-  let bertag;
-  try{const lama=readJson(fileTag);if(JSON.stringify(lama.asli)===JSON.stringify(teks))bertag=lama.bertag;}catch{}
-  if(!bertag){
-   report(3,'Claude menambahkan tag intonasi.');
-   try{bertag=await beriTag(teks,{signal,cwd:runtime});writeJson(fileTag,{asli:teks,bertag});}
-   catch(error){signal.throwIfAborted();console.warn(`Tag intonasi gagal, narasi dibuat tanpa tag: ${error.message}`);bertag=teks;}
-  }
-  for(const [i,isi] of bertag.entries()){
-   signal.throwIfAborted();report(3,`Membuat suara kalimat ${i+1} dari ${bertag.length}.`);
-   const hasil=await suara(isi,{simpanan,setelan,signal}),file=path.join(audioDir,`scene-${i+1}.mp3`);
-   copyFileSync(hasil.audio,file);
-   const waktu=file.replace(/mp3$/,'json');writeJson(waktu,hasil.words);
-   writeJson(file.replace(/mp3$/,'meta.json'),{engine:'elevenlabs',text:teks[i],audio:checksum(file),timing:checksum(waktu)});
-  }
+  await siapkanNarasi({teks:readJson(p.script).map(s=>s.audio_text),audioDir,simpanan:path.join(p.cache,'elevenlabs'),signal,cwd:runtime,setelan,lapor:pesan=>report(3,pesan)});
   const python=existsSync(path.join(ROOT,'.venv/bin/python'))?path.join(ROOT,'.venv/bin/python'):'python3';
   await command(python,[path.join(ROOT,'scripts/prepare_audio.py')],{env,signal});
   const timeline=readJson(baru.timeline),asetMode=loadStyle(meta.style??DEFAULT_STYLE).mode==='aset';
