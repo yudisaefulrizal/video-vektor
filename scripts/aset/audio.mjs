@@ -43,7 +43,6 @@ export async function buatSkorRealistis({scenes, fps, frames, rencana, output, s
   const label = ['[latar]'];
   for (const [peran, waktu, volume] of [
     ['transisi', scenes.slice(1).map((s) => s.dari / fps), 0.16],
-    ['muncul', titikMuncul(scenes, fps), 0.12],
   ]) {
     const bunyi = efek.find((e) => e.peran === peran);
     if (!bunyi || !waktu.length || !existsSync(path.join(koleksi, bunyi.file))) continue;

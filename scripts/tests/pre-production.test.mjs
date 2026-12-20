@@ -43,7 +43,7 @@ test('folders follow the generated title, avoid collisions, and the studio queue
 test('one theme gets a separate project per style and skill',t=>{
  const root=temp(t),choice={style:'vektor-kucing',skill:'kokbisa'};
  assert.equal(projectName('Kopi',choice),'vg-ka-kopi');
- assert.equal(projectName('Kopi',{style:'3d-cinematic',skill:'veritasium'}),'3c-vm-kopi');
+ assert.equal(projectName('Kopi',{style:'lowpoly-3d-terang',skill:'veritasium'}),'lg-vm-kopi');
  writeJson(projectPaths('vg-ka-kopi',root).metadata,{title:'Kopi',theme:'Kopi',...choice});
  assert.equal(projectId('kopi',choice,root),'vg-ka-kopi');
  assert.equal(projectId('Kopi',{...choice,skill:'teded'},root),'vg-td-kopi');

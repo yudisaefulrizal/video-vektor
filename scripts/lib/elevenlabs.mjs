@@ -2,12 +2,17 @@
 import {createHash} from 'node:crypto';
 import {copyFileSync,existsSync,mkdirSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {checksum,command,readJson,writeJson} from './pipeline.mjs';
+import {checksum,command,readJson,ROOT,writeJson} from './pipeline.mjs';
 
+export function normalisasiTag(value){
+ const raw=String(value??'').trim();
+ if(!raw)return '';
+ return raw.startsWith('[')&&raw.endsWith(']')?raw:`[${raw.replace(/^\[+|\]+$/g,'').trim()}]`;
+}
 export function pengaturan(env=process.env){
  const key=env.apikey_elevenlabs?.trim(),voice=env.voiceId?.trim();
  if(!key||!voice)throw new Error('Isi apikey_elevenlabs dan voiceId di .env.');
- return {key,voice,model:env.ELEVENLABS_MODEL?.trim()||'eleven_v3'};
+ return {key,voice,voiceName:env['nama-suara']?.trim()||'',audioTag:normalisasiTag(env['tag-audio']),model:env.ELEVENLABS_MODEL?.trim()||'eleven_v3'};
 }
 const kata=teks=>teks.replace(/\[[^\][]*\]/g,' ').toLowerCase().match(/[\p{L}\p{N}]+/gu)?.join(' ')??'';
 // Tag hanya boleh menambah intonasi; kalimat yang kata-katanya berubah dipakai tanpa tag.
@@ -55,14 +60,36 @@ export function pilihSuara(value){
  return id;
 }
 const berkas=(audioDir,i,akhiran)=>path.join(audioDir,`scene-${i+1}.${akhiran}`);
+// Menyimpan salinan pasangan audio dan metadata teks (bersih, bertag, & nama suara) di data-audio/.
+export function arsipAudio({voice,voiceName='',text,taggedText=text,audioPath,root=ROOT}){
+ const speaker=String(voiceName||voice||'').trim();
+ const bersih=String(text??'').replace(/\[[^\][]*\]/g,' ').replace(/\s+/g,' ').trim();
+ const bertag=String(taggedText??bersih).trim();
+ if(!speaker||!bersih)return null;
+ const folder=path.join(root,'data-audio');
+ mkdirSync(folder,{recursive:true});
+ const indexFile=path.join(folder,'index.json');
+ let index={};try{index=readJson(indexFile);}catch{}
+ const kunci=createHash('sha256').update(`${speaker}\0${bersih}`).digest('hex');
+ if(index[kunci])return path.join(folder,`${index[kunci]}.mp3`);
+ const nomor=String(Object.keys(index).length+1).padStart(4,'0');
+ const mp3=path.join(folder,`${nomor}.mp3`),meta=path.join(folder,`${nomor}.json`);
+ copyFileSync(audioPath,mp3);writeJson(meta,{text:bersih,tagged_text:bertag,nama_suara:speaker});
+ index[kunci]=nomor;writeJson(indexFile,index);
+ return mp3;
+}
 // Menaruh audio dan waktu kata tiap kalimat di audioDir; prepare_audio.py lalu menyusun timeline-nya.
-export async function siapkanNarasi({teks,audioDir,simpanan,signal,cwd,lapor,setelan=pengaturan()}){
+export async function siapkanNarasi({teks,audioDir,simpanan,signal,cwd,lapor,setelan=pengaturan(),arsipRoot=ROOT}){
  const fileTag=path.join(simpanan,'tag.json');let bertag;
- try{const lama=readJson(fileTag);if(JSON.stringify(lama.asli)===JSON.stringify(teks))bertag=lama.bertag;}catch{}
- if(!bertag){
-  lapor('Antigravity menambahkan tag intonasi.');
-  try{bertag=await beriTag(teks,{signal,cwd});writeJson(fileTag,{asli:teks,bertag});}
-  catch(error){signal?.throwIfAborted();console.warn(`Tag intonasi gagal, narasi dibuat tanpa tag: ${error.message}`);bertag=teks;}
+ if(setelan.audioTag){
+  bertag=teks.map(t=>t.trimStart().startsWith('[')?t:`${setelan.audioTag} ${t}`);
+ }else{
+  try{const lama=readJson(fileTag);if(JSON.stringify(lama.asli)===JSON.stringify(teks))bertag=lama.bertag;}catch{}
+  if(!bertag){
+   lapor('Antigravity menambahkan tag intonasi.');
+   try{bertag=await beriTag(teks,{signal,cwd});writeJson(fileTag,{asli:teks,bertag});}
+   catch(error){signal?.throwIfAborted();console.warn(`Tag intonasi gagal, narasi dibuat tanpa tag: ${error.message}`);bertag=teks;}
+  }
  }
  mkdirSync(audioDir,{recursive:true});
  for(const [i,isi] of bertag.entries()){
@@ -70,6 +97,7 @@ export async function siapkanNarasi({teks,audioDir,simpanan,signal,cwd,lapor,set
   const hasil=await suara(isi,{simpanan,setelan,signal}),audio=berkas(audioDir,i,'mp3'),waktu=berkas(audioDir,i,'json');
   copyFileSync(hasil.audio,audio);writeJson(waktu,hasil.words);
   writeJson(berkas(audioDir,i,'meta.json'),{engine:'elevenlabs',text:teks[i],audio:checksum(audio),timing:checksum(waktu)});
+  try{arsipAudio({voice:setelan.voice,voiceName:setelan.voiceName,text:teks[i],taggedText:isi,audioPath:audio,root:arsipRoot});}catch(error){console.warn(`Arsip data-audio gagal: ${error.message}`);}
  }
 }
 // Memastikan tidak ada kalimat yang memakai suara lain, misalnya sisa produksi sebelumnya.

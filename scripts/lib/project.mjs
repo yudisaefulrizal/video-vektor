@@ -1,5 +1,5 @@
 import path from 'node:path';
-import {existsSync,mkdirSync,readdirSync,renameSync} from 'node:fs';
+import {existsSync,lstatSync,mkdirSync,readdirSync,readlinkSync,renameSync,rmSync,symlinkSync} from 'node:fs';
 import {loadEnvFile} from 'node:process';
 import {ROOT,paths,readJson,writeJson} from './pipeline.mjs';
 import {DEFAULT_STYLE} from './styles.mjs';
@@ -21,16 +21,37 @@ const numbered=(slug,n)=>{const suffix=n===1?'':`-${n}`;return slug.slice(0,72-s
 export function projectPaths(id,root=ROOT){
  if(!/^[a-z0-9][a-z0-9-]{0,71}$/.test(id))throw new Error('ID proyek tidak valid.');
  const base=paths(root,id);
- return {...base,id,preProduction:path.join(base.out,'pra-produksi.json'),legacyScript:path.join(base.out,'naskah.json'),script:path.join(base.cache,'naskah.json'),thumbnail:path.join(base.cache,'thumbnail.png'),metadata:path.join(base.cache,'project.json'),publicDir:path.join(base.cache,'public'),audioDir:path.join(base.cache,'public/audio'),timeline:path.join(base.cache,'timeline.json'),plan:path.join(base.cache,'animation-plan.json'),props:path.join(base.cache,'render-props.json'),source:path.join(base.out,'source'),session:path.join(base.cache,'session.json'),control:path.join(base.cache,'control.json')};
+ return {...base,id,preProduction:path.join(base.out,'pra-produksi.json'),legacyScript:path.join(base.out,'naskah.json'),script:path.join(base.cache,'naskah.json'),thumbnail:path.join(base.cache,'thumbnail.png'),metadata:path.join(base.cache,'project.json'),publicDir:path.join(base.cache,'public'),audioDir:path.join(base.cache,'public/audio'),assets:path.join(base.out,'aset'),timeline:path.join(base.cache,'timeline.json'),plan:path.join(base.cache,'animation-plan.json'),props:path.join(base.cache,'render-props.json'),source:path.join(base.out,'source'),session:path.join(base.cache,'session.json'),control:path.join(base.cache,'control.json')};
 }
 export function projectEnvironment(p){
  return {PIPELINE_PROJECT_ID:p.id,PIPELINE_PROJECT_DIR:p.out,PIPELINE_WORK_DIR:p.cache,PIPELINE_PUBLIC_DIR:p.publicDir};
+}
+function linkAssets(p){
+ mkdirSync(p.publicDir,{recursive:true});
+ const cached=path.join(p.publicDir,'aset');
+ const hasCached=()=>{try{return lstatSync(cached);}catch{return null;}};
+ const info=hasCached();
+ // Move real cached aset folder into hasil/<id>/aset/ when not yet migrated.
+ if(info&&!info.isSymbolicLink()&&info.isDirectory()&&!existsSync(p.assets)){
+  renameSync(cached,p.assets);
+ }else if(info&&!info.isSymbolicLink()){
+  return;
+ }
+ mkdirSync(p.assets,{recursive:true});
+ const target=path.relative(p.publicDir,p.assets);
+ const current=hasCached();
+ if(current?.isSymbolicLink()){
+  try{if(readlinkSync(cached)===target)return;}catch{}
+  rmSync(cached,{force:true});
+ }
+ symlinkSync(target,cached,'dir');
 }
 export function ensureProject(p){
  for(const dir of [p.out,p.cache,p.publicDir,p.audioDir,p.reports])mkdirSync(dir,{recursive:true});
  // Call under the pipeline lock. Preserve authored code when resuming old projects.
  const legacySource=path.join(p.cache,'source');
  if(!existsSync(p.source)&&existsSync(legacySource))renameSync(legacySource,p.source);
+ linkAssets(p);
 }
 const read=file=>{try{return readJson(file);}catch{return null;}};
 const same=(a,b)=>String(a??'').toLowerCase()===String(b??'').toLowerCase();
@@ -65,6 +86,7 @@ export function renameProject(p,title,choice,root=p.root){
  }
  renameSync(p.out,next.out);
  try{renameSync(p.cache,next.cache);}catch(error){renameSync(next.out,p.out);throw error;}
+ linkAssets(next);
  for(const [file,key] of [[next.metadata,'id'],[path.join(next.cache,'status.json'),'projectId'],[next.receipt,'projectId']]){
   const value=read(file);if(value)writeJson(file,{...value,[key]:next.id});
  }

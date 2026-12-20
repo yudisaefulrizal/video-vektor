@@ -65,7 +65,7 @@ Berkas baru berpola `skill-pra-produksi-<nama>.md` otomatis muncul di dropdown. 
 
 Judul buatan skill dipakai di studio, halaman Hasil, dan metadata video. Nama folder diganti setelah produksi **selesai**; jika produksi gagal, folder tetap memakai nama dari tema. Bila nama folder sudah dipakai, ditambah angka (`-2`). Memasukkan tema yang sama dengan gaya dan skill yang sama membuka proyek yang sama; gaya atau skill berbeda membuat proyek baru, sehingga satu tema bisa dibuat dalam beberapa versi.
 
-Kode folder adalah huruf pertama dan terakhir nama gaya dan skill, tanpa tanda hubung. Contoh: `vektor-kucing` + `kokbisa` menjadi `vg-ka-<judul>`, dan `3d-cinematic` + `veritasium` menjadi `3c-vm-<judul>`. Folder proyek yang dibuat sebelumnya tidak diganti namanya. Prompt thumbnail bisa disalin dari halaman Hasil, dan `thumbnail.png` bisa diunduh untuk diunggah sebagai thumbnail terpisah.
+Kode folder adalah huruf pertama dan terakhir nama gaya dan skill, tanpa tanda hubung. Contoh: `vektor-kucing` + `kokbisa` menjadi `vg-ka-<judul>`, dan `lowpoly-3d-terang` + `veritasium` menjadi `lg-vm-<judul>`. Folder proyek yang dibuat sebelumnya tidak diganti namanya. Prompt thumbnail bisa disalin dari halaman Hasil, dan `thumbnail.png` bisa diunduh untuk diunggah sebagai thumbnail terpisah.
 
 Proyek lama yang hanya punya `naskah.json` tetap bisa dilanjutkan: naskahnya dibungkus menjadi `pra-produksi.json` dengan judul lama.
 
