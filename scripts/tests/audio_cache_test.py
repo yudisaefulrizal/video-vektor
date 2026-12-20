@@ -39,6 +39,7 @@ class AudioCacheTest(unittest.TestCase):
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
         self.module.ROOT = self.root
+        self.module.ENGINE = 'edge'
 
     def prepare(self, fake=None):
         env = {'TMPDIR': str(self.root/'work'), 'PIPELINE_STAGE': str(self.root/'stage')}

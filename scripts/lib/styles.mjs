@@ -2,7 +2,7 @@ import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import path from 'node:path';
 import {ROOT} from './pipeline.mjs';
 
-export const DEFAULT_STYLE='vektor-kucing';
+export const DEFAULT_STYLE='realistis-no-backsound';
 // Files the production pipeline relies on in every style example (session-step writes Root.tsx itself).
 export const REQUIRED_EXAMPLE_FILES=['index.ts','Film.tsx'];
 const ID=/^[a-z0-9][a-z0-9-]{0,47}$/;

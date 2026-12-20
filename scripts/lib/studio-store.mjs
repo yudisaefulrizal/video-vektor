@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {existsSync,lstatSync,readdirSync,rmSync,statSync} from 'node:fs';
+import {existsSync,lstatSync,readFileSync,readdirSync,rmSync,statSync} from 'node:fs';
 import path from 'node:path';
 import {ROOT,DOWNLOAD_FILES,acquireLock,paths,readJson,writeJson} from './pipeline.mjs';
 import {listSkills,resolveSkill,DEFAULT_SKILL} from './skills.mjs';
@@ -172,8 +172,14 @@ export class StudioStore{
    const title=meta?.title??receipt?.title??e.name.replace(/-/g,' ');
    const pre=read(path.join(folder,'pra-produksi.json'));
    const files=DOWNLOAD_FILES.filter(name=>existsSync(path.join(folder,name))&&!lstatSync(path.join(folder,name)).isSymbolicLink());
+   let kredit='';
+   const laporan=path.join(folder,'laporan-aset.txt');
+   if(files.includes('laporan-aset.txt')){
+    try{const text=readFileSync(laporan,'utf8'),pos=text.indexOf('\nKREDIT\n');if(pos!==-1)kredit=text.slice(pos+8).trim();}catch{}
+   }
+   const caption=kredit?`${title}\n\nKredit aset:\n${kredit}`:title;
    const poster=existsSync(path.join(cache,'reports/poster.png'))||e.name==='kucing-tidak-berguna'&&existsSync(path.join(this.base,'reports/poster.png'));
-   return [{id:e.name,title,promptThumbnail:typeof pre?.prompt_thumbnail==='string'?pre.prompt_thumbnail:null,updatedAt:new Date(statSync(video).mtimeMs).toISOString(),duration:timeline?timeline.durationInFrames/timeline.fps:null,size:statSync(video).size,files,poster,audio:meta?.audio??null,
+   return [{id:e.name,title,caption,promptThumbnail:typeof pre?.prompt_thumbnail==='string'?pre.prompt_thumbnail:null,updatedAt:new Date(statSync(video).mtimeMs).toISOString(),duration:timeline?timeline.durationInFrames/timeline.fps:null,size:statSync(video).size,files,poster,audio:meta?.audio??null,
     upgrade:Boolean(meta&&timeline&&files.includes('pra-produksi.json')&&[path.join(folder,'source/index.ts'),path.join(folder,'source/timeline.json'),path.join(cache,'naskah.json')].every(existsSync))?{characters:(timeline.scenes??[]).reduce((n,s)=>n+String(s.audio_text??'').length,0)}:null}];
   }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
  }

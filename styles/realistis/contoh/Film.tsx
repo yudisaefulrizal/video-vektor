@@ -45,12 +45,6 @@ const Alih = ({lingkar, aktif, children}: {lingkar: boolean; aktif: boolean; chi
   );
 };
 
-const Kredit = ({teks, sampai}: {teks: string; sampai?: number}) => {
-  const frame = useCurrentFrame();
-  if (sampai !== undefined && frame >= sampai * timeline.fps) return null;
-  return <div style={{position: 'absolute', top: 18, right: 24, maxWidth: '70%', fontSize: 24, color: '#fff', background: 'rgba(0,0,0,.6)', padding: '6px 14px', borderRadius: 6}}>{teks}</div>;
-};
-
 export const VisualFilm: React.FC = () => {
   const scenes = susunScene(timeline, rencana, daftar);
   return (
@@ -61,8 +55,6 @@ export const VisualFilm: React.FC = () => {
             {scene.grafik ? <Grafik grafik={scene.grafik} /> : <Isi scene={scene} />}
             <Lapisan daftar={scene.lapisan} />
             {scene.sisipan ? <Alur data={scene.sisipan} /> : null}
-            {/* Kredit disembunyikan saat animasi penuh menutupi footage. */}
-            {scene.visual?.kredit && !scene.grafik ? <Kredit teks={scene.visual.kredit} sampai={scene.sisipan?.detik} /> : null}
           </Alih>
         </Sequence>
       ))}

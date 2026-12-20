@@ -3,7 +3,7 @@ import {readJson,writeJson,ROOT} from './pipeline.mjs';
 import {signalProcessTree} from './process-tree.mjs';
 
 export const AGENTS={codex:'Codex',claude:'Claude',cline:'Cline',agy:'Antigravity'};
-export const DEFAULT_AGENT='claude';
+export const DEFAULT_AGENT='agy';
 
 export function resolveAgent(value){
  const agent=String(value||process.env.AGENT||DEFAULT_AGENT).trim().toLowerCase();
