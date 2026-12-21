@@ -11,7 +11,7 @@ const klip={file:'aset/a.mp4',media:'video',sidik:'x',disetujui:true,sumber:'htt
 const rencana=extra=>({suasana:'alam',scenes:[{aset:{id:'a',jenis:'video'},...extra}]});
 
 test('the realistic style uses asset mode; other styles keep authored code',()=>{
- assert.equal(loadStyle('realistis').mode,'aset');assert.equal(loadStyle('vektor-kucing').mode,'kode');
+ assert.equal(loadStyle('realistis').mode,'aset');assert.equal(loadStyle('animasi-sederhana').mode,'kode');
 });
 test('an asset is only used after it passes inspection',()=>{
  assert.deepEqual(periksaRencana(timeline,rencana(),{a:klip}),[]);

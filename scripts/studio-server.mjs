@@ -9,12 +9,12 @@ import {loadEnvironment} from './lib/project.mjs';
 import {StudioStore,StudioError} from './lib/studio-store.mjs';
 
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ttf':'font/ttf','.mp4':'video/mp4','.wav':'audio/wav','.json':'application/json; charset=utf-8','.srt':'application/x-subrip; charset=utf-8'};
-function fileResponse(req,res,file,root,download=false){
+function fileResponse(req,res,file,root,download=false,downloadName=null){
  let current=root;
  for(const part of path.relative(root,file).split(path.sep)){current=path.join(current,part);if(existsSync(current)&&lstatSync(current).isSymbolicLink())throw new StudioError('Berkas tidak tersedia.',404);}
  if(!existsSync(file)||!statSync(file).isFile())throw new StudioError('Berkas tidak ditemukan.',404);
  const size=statSync(file).size,headers={'Content-Type':types[path.extname(file)]??'application/octet-stream','Accept-Ranges':'bytes','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'};
- if(download)headers['Content-Disposition']=`attachment; filename="${path.basename(file)}"`;
+ if(download)headers['Content-Disposition']=`attachment; filename="${downloadName??path.basename(file)}"`;
  let start=0,end=size-1,code=200;
  if(req.headers.range){
   const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
@@ -106,7 +106,8 @@ export function createStudioServer({root=ROOT,store=new StudioStore({root}),star
      file=path.join(root,'.cache/video-pipeline/projects',id,'reports/poster.png');
      if(!existsSync(file)&&id==='kucing-tidak-berguna')file=path.join(root,'.cache/video-pipeline/reports/poster.png');
     }else throw new StudioError('Berkas tidak tersedia.',404);
-    fileResponse(req,res,file,root,url.searchParams.has('download'));return;
+    const downloadName=name==='video.mp4'?`${id}.mp4`:`${id}-${name}`;
+    fileResponse(req,res,file,root,url.searchParams.has('download'),downloadName);return;
    }
    const assets={'/':'studio/index.html','/app.js':'studio/app.js','/style.css':'studio/style.css','/fonts/regular.ttf':'public/fonts/Lato-Regular.ttf','/fonts/heavy.ttf':'public/fonts/Lato-Heavy.ttf'};
    if(!assets[pathname])throw new StudioError('Halaman tidak ditemukan.',404);

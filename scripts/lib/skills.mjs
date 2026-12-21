@@ -2,7 +2,7 @@ import {existsSync,readdirSync} from 'node:fs';
 import path from 'node:path';
 import {ROOT} from './pipeline.mjs';
 
-export const DEFAULT_SKILL='kokbisa';
+export const DEFAULT_SKILL='kurzgesagt';
 // The original script skill; projects made before the pre-production skills were all written with it.
 export const LEGACY_SKILL='hddem';
 const FOLDER='skill/skill-pra-produksi',PREFIX='skill-pra-produksi-';

@@ -1,6 +1,6 @@
 # Gaya video
 
-Setiap gaya adalah satu folder di sini. Nama folder adalah nama gaya, dan nama itu yang tampil di UI: huruf kecil, angka, dan tanda hubung, misalnya `vektor-kucing`. Gaya yang lengkap langsung muncul di pilihan **Gaya video** pada UI dan bisa dipakai dengan `--style <id>`. Kode aplikasi tidak perlu diubah.
+Setiap gaya adalah satu folder di sini. Nama folder adalah nama gaya, dan nama itu yang tampil di UI: huruf kecil, angka, dan tanda hubung, misalnya `animasi-sederhana`. Gaya yang lengkap langsung muncul di pilihan **Gaya video** pada UI dan bisa dipakai dengan `--style <id>`. Kode aplikasi tidak perlu diubah.
 
 ```text
 styles/<id>/
@@ -21,7 +21,7 @@ styles/<id>/
 | `Root.tsx` | ditulis ulang pipeline untuk mendaftarkan `ProjectFilm` dan `ProjectVisual` 1920x1080 |
 | audio dan font | `staticFile('audio/scene-N.mp3')`, `staticFile('audio/score.wav')`, `staticFile('fonts/...')` |
 
-**Gaya** adalah semua hal lain: `Story.tsx`, `edit.ts`, `components/`, palet, cara menggambar, dan gerak. Gaya digambarkan di `style.md`; `contoh/` berisi kerangka sampai ada video gaya itu yang layak dijadikan contoh. Gaya tidak mengambil tampilan dari gaya lain, termasuk dari `vektor-kucing`.
+**Gaya** adalah semua hal lain: `Story.tsx`, `edit.ts`, `components/`, palet, cara menggambar, dan gerak. Gaya digambarkan di `style.md`; `contoh/` berisi kerangka sampai ada video gaya itu yang layak dijadikan contoh. Gaya tidak mengambil tampilan dari gaya lain, termasuk dari `animasi-sederhana`.
 
 ## Membuat gaya baru
 
@@ -45,7 +45,7 @@ deskripsi: Stickman dan objek sederhana dengan garis spidol hitam tebal dan warn
 
 Nama gaya di UI adalah **nama foldernya**. `deskripsi` (opsional) menjadi keterangan di bawah pilihan. Isi setelah frontmatter dikirim ke agen sebagai panduan gaya, bersama contoh kodenya.
 
-Proyek menyimpan gayanya sendiri. Melanjutkan proyek tetap memakai gaya saat kodenya dibuat. Proyek yang dibuat sebelum fitur gaya ada memakai `vektor-kucing`.
+Proyek menyimpan gayanya sendiri. Melanjutkan proyek tetap memakai gaya saat kodenya dibuat. Proyek yang dibuat sebelum fitur gaya ada memakai `animasi-sederhana`.
 
 ## Mode aset (`realistis`)
 

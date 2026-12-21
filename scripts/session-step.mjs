@@ -48,7 +48,8 @@ try{
   const engine=meta.audio??'local';
   if(engine==='elevenlabs')await siapkanNarasi({teks:pre.naskah.map(s=>s.audio_text),audioDir:p.audioDir,simpanan:path.join(p.cache,'elevenlabs'),signal,cwd:stage,lapor:pesan=>report(3,pesan)});
   await command(python,[path.join(ROOT,'scripts/prepare_audio.py')],{env:{...env,PIPELINE_SCRIPT:p.script,TTS_ENGINE:engine},signal});
-  await command(pythonFor('numpy'),[path.join(ROOT,'scripts/score.py')],{env,signal});
+  const noScore=!loadStyle(meta.style??DEFAULT_STYLE).latar;
+  await command(pythonFor('numpy'),[path.join(ROOT,'scripts/score.py')],{env:noScore?{...env,PIPELINE_NO_SCORE:'1'}:env,signal});
   copyFileSync(p.timeline,path.join(p.source,'timeline.json'));
   copyFileSync(path.join(stage,'kucing.id.srt'),path.join(p.cache,'subtitle.srt'));
   writeFileSync(path.join(p.source,'Root.tsx'),`import React from 'react';\nimport {Composition} from 'remotion';\nimport {Film,VisualFilm} from './Film';\nimport timeline from './timeline.json';\nexport const Root:React.FC=()=> <>\n<Composition id="ProjectFilm" component={Film} durationInFrames={timeline.durationInFrames} fps={timeline.fps} width={1920} height={1080}/>\n<Composition id="ProjectVisual" component={VisualFilm} durationInFrames={timeline.durationInFrames} fps={timeline.fps} width={1920} height={1080}/>\n</>;\n`);

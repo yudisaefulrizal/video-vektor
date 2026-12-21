@@ -41,9 +41,7 @@ export async function buatSkorRealistis({scenes, fps, frames, rencana, output, s
     ? `[0:a]atrim=duration=${total},aresample=48000,volume=${(0.1 / GAIN).toFixed(4)},afade=t=in:st=0:d=1,afade=t=out:st=${Math.max(0, total - 2)}:d=2[latar]`
     : `[0:a]atrim=duration=${total}[latar]`];
   const label = ['[latar]'];
-  for (const [peran, waktu, volume] of [
-    ['transisi', scenes.slice(1).map((s) => s.dari / fps), 0.16],
-  ]) {
+  for (const [peran, waktu, volume] of []) {
     const bunyi = efek.find((e) => e.peran === peran);
     if (!bunyi || !waktu.length || !existsSync(path.join(koleksi, bunyi.file))) continue;
     const n = masukan.filter((x) => x === '-i').length;

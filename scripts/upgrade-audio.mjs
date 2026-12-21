@@ -45,7 +45,8 @@ export async function upgradeAudio(id){
   const python=existsSync(path.join(ROOT,'.venv/bin/python'))?path.join(ROOT,'.venv/bin/python'):'python3';
   await command(python,[path.join(ROOT,'scripts/prepare_audio.py')],{env,signal});
   const timeline=readJson(baru.timeline),asetMode=loadStyle(meta.style??DEFAULT_STYLE).mode==='aset';
-  if(!asetMode)await command(pythonFor('numpy'),[path.join(ROOT,'scripts/score.py')],{env,signal});
+  const noScore=!loadStyle(meta.style??DEFAULT_STYLE).latar;
+  if(!asetMode)await command(pythonFor('numpy'),[path.join(ROOT,'scripts/score.py')],{env:noScore?{...env,PIPELINE_NO_SCORE:'1'}:env,signal});
 
   copyFileSync(sourceTimeline,cadangan);copyFileSync(baru.timeline,sourceTimeline);
   if(asetMode)await siapkanRender(baru,{signal,env});

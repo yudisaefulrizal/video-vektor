@@ -4,14 +4,16 @@ mode: aset
 ---
 ## Urutan memilih visual untuk tiap kalimat
 
-1. Cuplikan video YouTube. Coba beberapa kata kunci (termasuk bahasa Inggris) dan beberapa kanal.
+1. Cuplikan video YouTube. Coba beberapa kata kunci (termasuk bahasa Inggris) dan beberapa kanal. Hindari memakai lebih dari 2 segmen dari satu video YouTube yang sama agar visual tidak monoton.
 2. Video stok (`cari-foto --jenis video`).
-3. Foto, hanya kalau tidak ada video yang lolos pemeriksaan.
-4. Animasi tanpa aset, kalau foto juga tidak ada yang cocok.
+3. Animasi independen bergaya **animasi sederhana** (ilustrasi vektor datar berwarna hangat sebagai *referensi visual saja* — buat secara mandiri di komponen/visual proyek ini, jangan menyalin atau mengimpor langsung dari folder `styles/animasi-sederhana/`).
 
-Pengecualian karena bukan rekaman dunia nyata: angka atau perbandingan memakai `grafik`, letak wilayah memakai `peta`, isi halaman web memakai `screenshot`, konsep abstrak memakai animasi.
+Jangan memakai `foto` sebagai pengganti video umum. Aturan khusus gambar diam:
+- `screenshot`: **khusus untuk fakta terkini** (mis. berita, unggahan/status X atau Threads orang terkenal/akun resmi, halaman web resmi terbaru, laporan, atau pengumuman yang memang perlu bukti tampilan web) — jangan dipakai sebagai jalan pintas pengganti B-roll benda fisik atau artikel Wikipedia umum.
+- `peta`: untuk letak wilayah.
+- `grafik`: untuk angka atau perbandingan.
 
-Untuk 2–4 sebagai pengganti video, isi `cadangan` pada scene itu dengan alasannya.
+Untuk 2–3 sebagai pengganti video YouTube, isi `cadangan` pada scene itu dengan alasannya.
 
 ## Pemeriksaan wajib
 
@@ -43,6 +45,8 @@ Ambil 3–15 detik per cuplikan. Cuplikan yang lebih pendek dari scene akan mena
 - `sisipan`: diagram sebab-akibat `alur`; bentuknya ada di `komponen/Alur.tsx`.
 
 `saat` dan `sampai` berisi frasa yang persis ada pada `audio_text` kalimat itu; animasi muncul ketika frasa diucapkan. Gunakan animasi seperlunya: label, angka, dan diagram yang membantu pemahaman, bukan salinan narasi.
+
+**Hindari gaya slide PowerPoint:** jangan memasang kotak judul/label pengantar (seperti `jenis: 'label'`) yang sekadar mengulang apa yang sudah dijelaskan narasi atau sudah jelas dari visualnya. Biarkan narasi, footage, dan animasi yang bercerita; tampilkan teks hanya untuk angka kunci, nama istilah penting, rumus, atau penekanan singkat yang benar-benar diperlukan.
 
 ## Audio
 

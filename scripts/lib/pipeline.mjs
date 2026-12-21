@@ -46,7 +46,7 @@ export function fingerprint(files,root=ROOT){
  return hash.digest('hex');
 }
 // Code of the approved cat film; it is also the example for the default style.
-export const CAT_SOURCE='styles/vektor-kucing/contoh';
+export const CAT_SOURCE='styles/animasi-sederhana/contoh';
 export function legacyFingerprint(root=ROOT){
  const hash=createHash('sha256');
  function visit(dir){for(const e of readdirSync(path.join(root,dir),{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){const file=`${dir}/${e.name}`;if(e.isDirectory())visit(file);else hash.update(file).update(readFileSync(path.join(root,file)));}}

@@ -27,6 +27,7 @@ export async function renderPicture({entry,composition,output,timeline,publicDir
    if(match&&Date.now()-lastUpdate>=1000){lastUpdate=Date.now();onProgress(Number(match[1]));}
   }
  }}:undefined;
- await command(process.execPath,[path.join(ROOT,'node_modules/@remotion/cli/remotion-cli.js'),'render',entry,composition,output,...(publicDir?[`--public-dir=${publicDir}`]:[]),`--gl=${process.env.REMOTION_GL??'angle'}`,'--muted',`--log=${onProgress?'info':'error'}`],{env,signal,log});
+ const concurrency=Number(env?.REMOTION_CONCURRENCY??process.env.REMOTION_CONCURRENCY);
+ await command(process.execPath,[path.join(ROOT,'node_modules/@remotion/cli/remotion-cli.js'),'render',entry,composition,output,...(publicDir?[`--public-dir=${publicDir}`]:[]),`--gl=${process.env.REMOTION_GL??'angle'}`,...(Number.isInteger(concurrency)&&concurrency>0?[`--concurrency=${concurrency}`]:[]),'--muted',`--log=${onProgress?'info':'error'}`],{env,signal,log});
  verifyPicture(output,timeline);onProgress?.(timeline.durationInFrames);
 }

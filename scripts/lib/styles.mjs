@@ -2,7 +2,7 @@ import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import path from 'node:path';
 import {ROOT} from './pipeline.mjs';
 
-export const DEFAULT_STYLE='realistis-no-backsound';
+export const DEFAULT_STYLE='hibrid-realistis';
 // Files the production pipeline relies on in every style example (session-step writes Root.tsx itself).
 export const REQUIRED_EXAMPLE_FILES=['index.ts','Film.tsx'];
 const ID=/^[a-z0-9][a-z0-9-]{0,47}$/;
@@ -26,8 +26,9 @@ export function loadStyle(id,root=ROOT){
  if(missing.length)throw new Error(`Gaya ${id} belum punya contoh lengkap: styles/${id}/contoh/${missing.join(', ')} tidak ada.`);
  // The folder name is the style's name in the UI, the CLI and the prompt.
  // mode 'aset': komponen tetap, agen mengisi data dan mengambil aset; bawaannya agen menulis kode adegan.
+ // hibrid 'ya': mode kode yang juga memakai alat aset untuk menggabungkan footage nyata dan animasi.
  // latar 'tidak': video tanpa suara latar; efek tetap dipakai.
- return {id,name:id,mode:(meta.mode??parent?.mode)==='aset'?'aset':'kode',latar:meta.latar!=='tidak',description:meta.deskripsi||'',guide:parent?`${parent.guide}\n\n${guide}`:guide,dir,example,exampleRelative:path.relative(root,example)};
+ return {id,name:id,mode:(meta.mode??parent?.mode)==='aset'?'aset':'kode',hibrid:(meta.hibrid??parent?.hibrid)==='ya',latar:meta.latar!=='tidak',description:meta.deskripsi||'',guide:parent?`${parent.guide}\n\n${guide}`:guide,dir,example,exampleRelative:path.relative(root,example)};
 }
 
 export function listStyles(root=ROOT){

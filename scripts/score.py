@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT=Path(__file__).resolve().parents[1]
-WORK=Path(os.environ.get('PIPELINE_WORK_DIR',str(ROOT/'styles/vektor-kucing/contoh')))
+WORK=Path(os.environ.get('PIPELINE_WORK_DIR',str(ROOT/'styles/animasi-sederhana/contoh')))
 PUBLIC=Path(os.environ.get('PIPELINE_PUBLIC_DIR',str(ROOT/'public')))
 manifest=json.loads((WORK/'timeline.json').read_text())
 SR=44100
@@ -31,6 +31,25 @@ def add_note(start,length,midi,gain=.1,pan=0,kind='bell'):
     at=int(start*SR)
     audio[at:at+count,0]+=signal*left
     audio[at:at+count,1]+=signal*right
+
+def write_score(samples):
+    pcm=(np.clip(samples,-.95,.95)*32767).astype('<i2')
+    scratch_root=Path(os.environ.get('TMPDIR',str(ROOT/'.cache/video-pipeline/audio-work')))
+    scratch_root.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='score-',dir=scratch_root) as scratch:
+        pending=Path(scratch)/'score.wav'
+        with wave.open(str(pending),'wb') as output:
+            output.setnchannels(2)
+            output.setsampwidth(2)
+            output.setframerate(SR)
+            output.writeframes(pcm.tobytes())
+        (PUBLIC/'audio').mkdir(parents=True,exist_ok=True)
+        pending.replace(PUBLIC/'audio/score.wav')
+
+if os.environ.get('PIPELINE_NO_SCORE')=='1':
+    write_score(audio)
+    print(f'Silent score: {duration:.2f}s, stereo 44.1 kHz')
+    raise SystemExit(0)
 
 chords=[[48,55,60,64],[45,52,57,60],[41,48,53,57],[43,50,55,59]]
 for i,start in enumerate(np.arange(0,duration,6.4)):
@@ -73,16 +92,5 @@ else:
 fade_in=np.minimum(np.arange(len(audio))/SR/2,1)
 fade_out=np.clip((duration-np.arange(len(audio))/SR)/3,0,1)
 audio*=fade_in[:,None]*fade_out[:,None]
-pcm=(np.clip(audio,-.95,.95)*32767).astype('<i2')
-scratch_root=Path(os.environ.get('TMPDIR',str(ROOT/'.cache/video-pipeline/audio-work')))
-scratch_root.mkdir(parents=True,exist_ok=True)
-with tempfile.TemporaryDirectory(prefix='score-',dir=scratch_root) as scratch:
-    pending=Path(scratch)/'score.wav'
-    with wave.open(str(pending),'wb') as output:
-        output.setnchannels(2)
-        output.setsampwidth(2)
-        output.setframerate(SR)
-        output.writeframes(pcm.tobytes())
-    (PUBLIC/'audio').mkdir(parents=True,exist_ok=True)
-    pending.replace(PUBLIC/'audio/score.wav')
+write_score(audio)
 print(f'Original score: {duration:.2f}s, stereo 44.1 kHz')

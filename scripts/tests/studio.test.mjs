@@ -38,7 +38,7 @@ test('schedule edits, cancellation, validation and retry preserve project identi
  assert.throws(()=>f.store.cancel(job.id),/sudah berjalan/);
  f.children[0].stderr.emit('data',Buffer.from('TTS tidak tersedia'));f.children[0].emit('close',1);
  assert.equal(job.state,'failed');assert.match(job.error,/TTS tidak tersedia/);
- f.store.retry(job.id);assert.equal(job.projectId,'rd-ka-judul-video-baru');assert.equal(job.state,'queued');
+ f.store.retry(job.id);assert.equal(job.projectId,'hs-kt-judul-video-baru');assert.equal(job.state,'queued');
  f.store.cancel(job.id);assert.equal(job.state,'cancelled');
 });
 test('external pipeline lock prevents overlapping work and stale jobs can resume',t=>{
