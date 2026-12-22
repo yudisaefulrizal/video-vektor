@@ -12,11 +12,11 @@ import {createStudioServer} from '../studio-server.mjs';
 import {progressReporter} from '../lib/progress.mjs';
 import {writeJson} from '../lib/pipeline.mjs';
 
-function fixture(t){
+function fixture(t,{maxAutoRetries=0}={}){
  const root=mkdtempSync(path.join(os.tmpdir(),'video-studio-test-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  let now=Date.parse('2026-11-03T03:00:00Z');const children=[];
  const launch=()=>{const child=new EventEmitter();child.pid=process.pid;child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.kill=()=>queueMicrotask(()=>child.emit('close',1,'SIGTERM'));children.push(child);return child;};
- const store=new StudioStore({root,launch,now:()=>now});return {root,store,launch,children,setNow:value=>now=value};
+ const store=new StudioStore({root,launch,now:()=>now,maxAutoRetries});return {root,store,launch,children,setNow:value=>now=value};
 }
 test('schedules survive restart, run when due, and serialize production',t=>{
  const f=fixture(t),scheduledAt='2026-11-03T04:00:00Z';
@@ -45,7 +45,7 @@ test('external pipeline lock prevents overlapping work and stale jobs can resume
  const f=fixture(t),job=f.store.create({title:'Cerita lingkungan hidup'}),lock=path.join(f.root,'.cache/video-pipeline/pipeline.lock');
  writeJson(lock,{pid:process.pid});f.store.tick();assert.equal(f.children.length,0);rmSync(lock);f.store.tick();assert.equal(f.children.length,1);
  f.children[0].emit('close',1);job.state='running';job.pid=99999999;f.store.save();
- const recovered=new StudioStore({root:f.root,launch:f.launch});recovered.tick();assert.equal(recovered.get(job.id).state,'failed');recovered.retry(job.id);assert.equal(recovered.get(job.id).state,'queued');
+ const recovered=new StudioStore({root:f.root,launch:f.launch,maxAutoRetries:0});recovered.tick();assert.equal(recovered.get(job.id).state,'failed');recovered.retry(job.id);assert.equal(recovered.get(job.id).state,'queued');
 });
 test('pipeline status reports real frames and preserves the current step on failure',t=>{
  const f=fixture(t),cache=path.join(f.root,'.cache/video-pipeline/projects/mesin-uap');
@@ -97,6 +97,18 @@ test('HTTP API persists schedules, rejects foreign origins, and serves seekable 
  symlinkSync(path.join(f.root,'package.json'),path.join(folder,'naskah.json'));response=await request('/media/contoh-video/naskah.json');assert.equal(response.status,404);
  const socket=new WebSocket(base.replace('http:','ws:')+'/api/socket');
  const [message]=await once(socket,'message');assert.equal(JSON.parse(message.toString()).type,'state');socket.close();await once(socket,'close');
+});
+
+test('failed jobs auto-retry once by default and stop after the second failure',t=>{
+ const f=fixture(t,{maxAutoRetries:1});
+ const job=f.store.create({title:'Cerita auto lanjutkan'});
+ f.store.tick();assert.equal(f.children.length,1);assert.equal(job.autoRetries,0);
+ f.children[0].stderr.emit('data',Buffer.from('Error pertama'));f.children[0].emit('close',1);
+ assert.equal(job.state,'queued');assert.equal(job.autoRetries,1);assert.match(job.error,/Error pertama/);
+ f.store.tick();assert.equal(f.children.length,2);assert.equal(job.state,'running');
+ f.children[1].stderr.emit('data',Buffer.from('Error kedua'));f.children[1].emit('close',1);
+ assert.equal(job.state,'failed');assert.equal(job.autoRetries,1);assert.match(job.error,/Error kedua/);
+ f.store.retry(job.id);assert.equal(job.autoRetries,0);assert.equal(job.state,'queued');
 });
 
 test('public domain stays hidden until the minute-based entry path opens a session',async t=>{

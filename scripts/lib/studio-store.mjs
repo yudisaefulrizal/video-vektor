@@ -19,8 +19,8 @@ export const isAlive=pid=>{if(!Number.isInteger(pid)||pid<=0)return false;try{pr
 export class StudioError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 
 export class StudioStore{
- constructor({root=ROOT,now=Date.now,launch}={}){
-  this.root=root;this.now=now;this.base=path.join(root,'.cache/video-pipeline');
+ constructor({root=ROOT,now=Date.now,launch,maxAutoRetries=1}={}){
+  this.root=root;this.now=now;this.maxAutoRetries=maxAutoRetries;this.base=path.join(root,'.cache/video-pipeline');
   this.file=path.join(this.base,'studio/jobs.json');
   this.jobs=read(this.file,[]);if(!Array.isArray(this.jobs))throw new Error('Data antrean studio tidak valid.');
   this.launch=launch??(job=>spawn(process.execPath,[...(job.kind==='upgrade'?[path.join(ROOT,'scripts/upgrade-audio.mjs'),'--project',job.projectId]:[path.join(ROOT,'scripts/video.mjs'),'--title',job.title,'--id',job.projectId,'--timeout',String(job.timeoutSeconds??0),...(job.agent?['--agent',job.agent]:[]),...(job.style?['--style',job.style]:[]),...(job.skill?['--skill',job.skill]:[]),...(job.audio?['--audio',job.audio]:[]),...(job.notes?['--notes',job.notes]:[])])],{cwd:root,env:{...process.env,PIPELINE_JOB_ID:job.id},stdio:['ignore','pipe','pipe'],detached:false}));
@@ -56,7 +56,7 @@ export class StudioStore{
   const choice={style:this.style(style),skill:this.skill(skill)};
   const source=this.validateTitle(title,choice),when=this.schedule(scheduledAt);
   if(this.jobs.some(job=>job.projectId===source.projectId&&(pending(job)||isActive(job))))throw new StudioError('Proyek ini sudah ada dalam antrean atau sedang diproses.',409);
-  const job={id:randomUUID(),...source,notes:this.notes(notes),timeoutSeconds:this.timeout(timeoutSeconds),agent:this.agent(agent),audio:this.voice(audio),...choice,scheduledAt:when,state:when?'scheduled':'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null};
+  const job={id:randomUUID(),...source,notes:this.notes(notes),timeoutSeconds:this.timeout(timeoutSeconds),agent:this.agent(agent),audio:this.voice(audio),...choice,scheduledAt:when,state:when?'scheduled':'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null,autoRetries:0};
   this.jobs.push(job);this.save();return job;
  }
  upgrade(projectId){
@@ -65,7 +65,7 @@ export class StudioStore{
   if(!result.upgrade)throw new StudioError('Proyek ini tidak bisa di-upgrade karena data atau kode proyeknya tidak lengkap.',409);
   if(this.deleting.has(projectId))throw new StudioError('Proyek sedang dihapus.',409);
   if(this.jobs.some(job=>job.projectId===projectId&&(pending(job)||isActive(job)))||this.external()?.projectId===projectId)throw new StudioError('Proyek ini sudah ada dalam antrean atau sedang diproses.',409);
-  const job={id:randomUUID(),kind:'upgrade',title:result.title,projectId,timeoutSeconds:0,scheduledAt:null,state:'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null};
+  const job={id:randomUUID(),kind:'upgrade',title:result.title,projectId,timeoutSeconds:0,scheduledAt:null,state:'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null,autoRetries:0};
   this.jobs.push(job);this.save();return job;
  }
  get(id){const job=this.jobs.find(job=>job.id===id);if(!job)throw new StudioError('Pekerjaan tidak ditemukan.',404);return job;}
@@ -146,7 +146,7 @@ export class StudioStore{
   const job=this.get(id);if(!['failed','interrupted','stopped','timed_out'].includes(job.state))throw new StudioError('Pekerjaan ini tidak memerlukan pengulangan.',409);
   if(this.deleting.has(job.projectId))throw new StudioError('Proyek sedang dihapus.',409);
   if(this.jobs.some(other=>other.id!==id&&other.projectId===job.projectId&&(pending(other)||isActive(other))))throw new StudioError('Proyek ini sudah ada dalam antrean.',409);
-  Object.assign(job,{state:'queued',scheduledAt:null,startedAt:null,finishedAt:null,pid:null,error:null,stopRequested:false});this.save();return job;
+  Object.assign(job,{state:'queued',scheduledAt:null,startedAt:null,finishedAt:null,pid:null,error:null,stopRequested:false,autoRetries:0});this.save();return job;
  }
  applyRenames(){
   const dir=path.join(this.base,'studio/renames');if(!existsSync(dir))return;
@@ -236,6 +236,9 @@ export class StudioStore{
   const summary=owned?String(status.message??'').trim():'',detail=String(message??'').trim();
   const error=failureDetails(summary,detail);
   job.error=job.state==='completed'?null:job.state==='stopped'?'Dihentikan oleh pengguna.':job.state==='timed_out'?summary:error||'Proses terhenti. Naskah, audio, dan kode tetap tersedia.';
+  if(job.state==='failed'&&!this.closing&&!this.deleting.has(job.projectId)&&(job.autoRetries??0)<this.maxAutoRetries){
+   Object.assign(job,{state:'queued',scheduledAt:null,startedAt:null,finishedAt:null,pid:null,stopRequested:false,autoRetries:(job.autoRetries??0)+1});
+  }
   this.save();
  }
  async close(){

@@ -10,5 +10,5 @@ Config.setConcurrency(Number.isInteger(concurrency) && concurrency > 0 ? concurr
 // Keep Remotion on its own port, separate from the UI on 8077.
 Config.setStudioPort(8078);
 Config.setRendererPort(8078);
-Config.setChromiumOpenGlRenderer('angle');
+Config.setChromiumOpenGlRenderer('swangle');
 Config.setBrowserExecutable('/usr/bin/google-chrome');
