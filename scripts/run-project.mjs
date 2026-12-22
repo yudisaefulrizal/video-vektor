@@ -8,12 +8,13 @@ import {LEGACY_SKILL,resolveSkill} from './lib/skills.mjs';
 import {adoptLegacyScript} from './lib/pre-production.mjs';
 import {hasThumbnail,visualFingerprint} from './lib/thumbnail.mjs';
 import {SUARA,pilihSuara,pengaturan,narasiLengkap} from './lib/elevenlabs.mjs';
+import {resolveResolution} from './lib/media.mjs';
 import {loadPreProduction} from './lib/pre-production.mjs';
 import {progressReporter,updateProgress} from './lib/progress.mjs';
 
 const read=file=>{try{return readJson(file);}catch{return null;}};
 const quote=value=>`'${String(value).replaceAll("'","'\\''")}'`;
-export async function runProject({title,id,regenerate=false,replan=false,force=false,assembleOnly=false,timeoutSeconds=0,agent,style,skill,audio,notes=''}){
+export async function runProject({title,id,regenerate=false,replan=false,force=false,assembleOnly=false,timeoutSeconds=0,agent,style,skill,audio,resolution,notes=''}){
  agent=resolveAgent(agent);const label=agentLabel(agent);
  const p=projectPaths(id??projectId(title,{style:resolveStyle(style),skill:resolveSkill(skill).id}));Object.assign(process.env,projectEnvironment(p));
  const release=acquireLock(p),controller=new AbortController();let runtime,timer,report,stopState=null;
@@ -31,9 +32,10 @@ export async function runProject({title,id,regenerate=false,replan=false,force=f
   // A project keeps the style its code was written in; older projects were all written in the cat style.
   const hasSource=existsSync(path.join(p.source,'index.ts'));
   const look=loadStyle(hasSource?(previous?.style??DEFAULT_STYLE):resolveStyle(style));
-  // Without an explicit choice a project keeps the voice it was made with.
+  // Without an explicit choice a project keeps the voice and resolution it was made with.
   const voice=pilihSuara(audio??previous?.audio);if(voice==='elevenlabs'&&!assembleOnly)pengaturan();
-  report=progressReporter(p,title);report(1,'Folder proyek siap.',{audio:voice,audioName:SUARA[voice],agent,skill:writer.id,skillName:writer.name,style:look.id,styleName:look.name});
+  const res=resolveResolution(resolution??previous?.resolution);
+  report=progressReporter(p,title);report(1,'Folder proyek siap.',{audio:voice,audioName:SUARA[voice],agent,skill:writer.id,skillName:writer.name,style:look.id,styleName:look.name,resolution:res.id});
   const jobId=process.env.PIPELINE_JOB_ID??null,control=read(p.control),fromQueue=jobId&&control?.jobId===jobId;
   const startedAt=fromQueue?control.startedAt:new Date().toISOString();
   if(!fromQueue)writeJson(p.control,{jobId,pid:process.pid,startedAt,timeoutSeconds,stopRequested:false});
@@ -47,7 +49,7 @@ export async function runProject({title,id,regenerate=false,replan=false,force=f
   const session=read(p.session)??{};
   writeJson(p.session,{...session,runtime,stage,force,regenerate,replan,agent,pid:process.pid});
   // Only projects created with prefixed folder names are renamed; older folders keep their names.
-  writeJson(p.metadata,{...previous,...(previous?{}:{prefixed:true}),title,theme,id:p.id,style:look.id,skill:writer.id,audio:voice});
+  writeJson(p.metadata,{...previous,...(previous?{}:{prefixed:true}),title,theme,id:p.id,style:look.id,skill:writer.id,audio:voice,resolution:res.id});
   // Start from the chosen style's example code, isolated per project.
   if(!hasSource){
    cpSync(look.example,p.source,{recursive:true});

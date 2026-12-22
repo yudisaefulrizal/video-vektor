@@ -10,6 +10,7 @@ import {failureDetails} from './process-output.mjs';
 import {AGENTS,DEFAULT_AGENT,resolveAgent} from './agent-session.mjs';
 import {pilihSuara,pengaturan} from './elevenlabs.mjs';
 import {DEFAULT_STYLE,listStyles,resolveStyle} from './styles.mjs';
+import {DEFAULT_RESOLUTION,RESOLUTIONS,resolveResolution} from './media.mjs';
 
 export const STEPS=['Folder proyek','Pra-produksi','Narasi','Visual & animasi','Thumbnail','Render video','Gabungkan audio','Simpan & bersihkan'];
 const isActive=job=>['running','stopping'].includes(job.state);
@@ -23,7 +24,7 @@ export class StudioStore{
   this.root=root;this.now=now;this.maxAutoRetries=maxAutoRetries;this.base=path.join(root,'.cache/video-pipeline');
   this.file=path.join(this.base,'studio/jobs.json');
   this.jobs=read(this.file,[]);if(!Array.isArray(this.jobs))throw new Error('Data antrean studio tidak valid.');
-  this.launch=launch??(job=>spawn(process.execPath,[...(job.kind==='upgrade'?[path.join(ROOT,'scripts/upgrade-audio.mjs'),'--project',job.projectId]:[path.join(ROOT,'scripts/video.mjs'),'--title',job.title,'--id',job.projectId,'--timeout',String(job.timeoutSeconds??0),...(job.agent?['--agent',job.agent]:[]),...(job.style?['--style',job.style]:[]),...(job.skill?['--skill',job.skill]:[]),...(job.audio?['--audio',job.audio]:[]),...(job.notes?['--notes',job.notes]:[])])],{cwd:root,env:{...process.env,PIPELINE_JOB_ID:job.id},stdio:['ignore','pipe','pipe'],detached:false}));
+  this.launch=launch??(job=>spawn(process.execPath,[...(job.kind==='upgrade'?[path.join(ROOT,'scripts/upgrade-audio.mjs'),'--project',job.projectId]:[path.join(ROOT,'scripts/video.mjs'),'--title',job.title,'--id',job.projectId,'--timeout',String(job.timeoutSeconds??0),...(job.agent?['--agent',job.agent]:[]),...(job.style?['--style',job.style]:[]),...(job.skill?['--skill',job.skill]:[]),...(job.audio?['--audio',job.audio]:[]),...(job.resolution?['--resolution',job.resolution]:[]),...(job.notes?['--notes',job.notes]:[])])],{cwd:root,env:{...process.env,PIPELINE_JOB_ID:job.id},stdio:['ignore','pipe','pipe'],detached:false}));
   this.closing=false;this.child=null;this.deleting=new Set();
  }
  save(){writeJson(this.file,this.jobs);}
@@ -52,11 +53,12 @@ export class StudioStore{
  style(value){try{return resolveStyle(value);}catch(error){throw new StudioError(error.message);}}
  skill(value){try{return resolveSkill(value).id;}catch(error){throw new StudioError(error.message);}}
  voice(value){try{const id=pilihSuara(value);if(id==='elevenlabs')pengaturan();return id;}catch(error){throw new StudioError(error.message);}}
- create({title,notes='',scheduledAt,timeoutSeconds=0,agent,style,skill,audio}={}){
+ resolution(value){try{return resolveResolution(value).id;}catch(error){throw new StudioError(error.message);}}
+ create({title,notes='',scheduledAt,timeoutSeconds=0,agent,style,skill,audio,resolution}={}){
   const choice={style:this.style(style),skill:this.skill(skill)};
   const source=this.validateTitle(title,choice),when=this.schedule(scheduledAt);
   if(this.jobs.some(job=>job.projectId===source.projectId&&(pending(job)||isActive(job))))throw new StudioError('Proyek ini sudah ada dalam antrean atau sedang diproses.',409);
-  const job={id:randomUUID(),...source,notes:this.notes(notes),timeoutSeconds:this.timeout(timeoutSeconds),agent:this.agent(agent),audio:this.voice(audio),...choice,scheduledAt:when,state:when?'scheduled':'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null,autoRetries:0};
+  const job={id:randomUUID(),...source,notes:this.notes(notes),timeoutSeconds:this.timeout(timeoutSeconds),agent:this.agent(agent),audio:this.voice(audio),resolution:this.resolution(resolution),...choice,scheduledAt:when,state:when?'scheduled':'queued',createdAt:new Date(this.now()).toISOString(),startedAt:null,finishedAt:null,pid:null,error:null,autoRetries:0};
   this.jobs.push(job);this.save();return job;
  }
  upgrade(projectId){
@@ -179,7 +181,7 @@ export class StudioStore{
    }
    const caption=kredit?`${title}\n\nKredit aset:\n${kredit}`:title;
    const poster=existsSync(path.join(cache,'reports/poster.png'))||e.name==='kucing-tidak-berguna'&&existsSync(path.join(this.base,'reports/poster.png'));
-   return [{id:e.name,title,caption,promptThumbnail:typeof pre?.prompt_thumbnail==='string'?pre.prompt_thumbnail:null,updatedAt:new Date(statSync(video).mtimeMs).toISOString(),duration:timeline?timeline.durationInFrames/timeline.fps:null,size:statSync(video).size,files,poster,audio:meta?.audio??null,
+   return [{id:e.name,title,caption,promptThumbnail:typeof pre?.prompt_thumbnail==='string'?pre.prompt_thumbnail:null,updatedAt:new Date(statSync(video).mtimeMs).toISOString(),duration:timeline?timeline.durationInFrames/timeline.fps:null,size:statSync(video).size,files,poster,audio:meta?.audio??null,resolution:meta?.resolution??receipt?.resolution??DEFAULT_RESOLUTION,
     upgrade:Boolean(meta&&timeline&&files.includes('pra-produksi.json')&&[path.join(folder,'source/index.ts'),path.join(folder,'source/timeline.json'),path.join(cache,'naskah.json')].every(existsSync))?{characters:(timeline.scenes??[]).reduce((n,s)=>n+String(s.audio_text??'').length,0)}:null}];
   }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
  }
@@ -198,7 +200,7 @@ export class StudioStore{
   if(running){const status=this.progress(running.projectId);active={...running,title:status?.pid===running.pid&&status.title||running.title,progress:status?.pid===running.pid?status:null};}
   else active=this.external();
   const latest=this.jobs.filter(job=>job.state==='completed').at(-1);
-  return {steps:STEPS,active,lastCompleted:latest??null,jobs:this.jobs,results:this.results(),agents:AGENTS,defaultAgent:(()=>{try{return resolveAgent();}catch{return DEFAULT_AGENT;}})(),styles:listStyles(),defaultStyle:(()=>{try{return resolveStyle();}catch{return DEFAULT_STYLE;}})(),skills:listSkills(this.root).map(({id,name})=>({id,name})),defaultSkill:(()=>{try{return resolveSkill().id;}catch{return DEFAULT_SKILL;}})(),timezone:'Asia/Jakarta'};
+  return {steps:STEPS,active,lastCompleted:latest??null,jobs:this.jobs,results:this.results(),agents:AGENTS,defaultAgent:(()=>{try{return resolveAgent();}catch{return DEFAULT_AGENT;}})(),styles:listStyles(),defaultStyle:(()=>{try{return resolveStyle();}catch{return DEFAULT_STYLE;}})(),skills:listSkills(this.root).map(({id,name})=>({id,name})),defaultSkill:(()=>{try{return resolveSkill().id;}catch{return DEFAULT_SKILL;}})(),resolutions:Object.values(RESOLUTIONS).map(({id,label,width,height})=>({id,label,width,height})),defaultResolution:DEFAULT_RESOLUTION,timezone:'Asia/Jakarta'};
  }
  start(){this.tick();this.timer=setInterval(()=>this.tick(),1000);}
  tick(){

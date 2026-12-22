@@ -5,7 +5,7 @@ import {copyFileSync,cpSync,existsSync,mkdirSync,renameSync,rmSync,writeFileSync
 import {pathToFileURL} from 'node:url';
 import {ROOT,PROJECT_FILES,THUMBNAIL_FILE,REPORT_FILE,acquireLock,checksum,command,publish,pythonFor,readJson,writeJson,runtimeDirectory,removeGenerated,tempEnvironment} from './lib/pipeline.mjs';
 import {ensureProject,projectPaths,projectEnvironment,loadEnvironment} from './lib/project.mjs';
-import {renderPicture,verifyOutput} from './lib/media.mjs';
+import {renderPicture,resolveResolution,verifyOutput} from './lib/media.mjs';
 import {hasThumbnail,pictureEntry,visualFingerprint} from './lib/thumbnail.mjs';
 import {progressReporter,updateProgress} from './lib/progress.mjs';
 import {loadStyle,DEFAULT_STYLE} from './lib/styles.mjs';
@@ -50,19 +50,20 @@ export async function upgradeAudio(id){
 
   copyFileSync(sourceTimeline,cadangan);copyFileSync(baru.timeline,sourceTimeline);
   if(asetMode)await siapkanRender(baru,{signal,env});
+  const res=resolveResolution(meta.resolution);
   const visual=visualFingerprint(p),gambar=path.join(stage,'visual.mp4'),video=path.join(stage,'video.mp4');
-  report(6,'Merender ulang video mengikuti durasi suara baru.',{render:{completed:0,total:timeline.durationInFrames}});
-  await renderPicture({entry:pictureEntry(p.source),composition:'ProjectVisual',output:gambar,timeline,publicDir,env,signal,onProgress:completed=>updateProgress(p,{render:{completed,total:timeline.durationInFrames}})});
+  report(6,`Merender ulang video (${res.id}) mengikuti durasi suara baru.`,{render:{completed:0,total:timeline.durationInFrames}});
+  await renderPicture({entry:pictureEntry(p.source),composition:'ProjectVisual',output:gambar,timeline,publicDir,env,signal,resolution:res.id,onProgress:completed=>updateProgress(p,{render:{completed,total:timeline.durationInFrames}})});
   report(7,'Menggabungkan gambar dan audio.');
   await assemble({timeline,inputVideo:gambar,output:video,runtime,signal,title:meta.title});
-  verifyOutput(video,timeline);await exportAudio({timeline,video,stage,runtime,signal});
+  verifyOutput(video,timeline,{width:res.width,height:res.height});await exportAudio({timeline,video,stage,runtime,signal});
   copyFileSync(p.preProduction,path.join(stage,'pra-produksi.json'));
   copyFileSync(path.join(stage,'kucing.id.srt'),path.join(stage,'subtitle.srt'));
   const finals=[...PROJECT_FILES];
   if(hasThumbnail(p.source)&&existsSync(path.join(p.out,THUMBNAIL_FILE))){copyFileSync(path.join(p.out,THUMBNAIL_FILE),path.join(stage,THUMBNAIL_FILE));finals.push(THUMBNAIL_FILE);}
   if(asetMode){await tulisLaporan(baru,path.join(stage,REPORT_FILE));finals.push(REPORT_FILE);}
   signal.throwIfAborted();report(8,'Mengganti hasil lama.');
-  writeJson(path.join(stage,'build-manifest.json'),{version:5,sourceMode:'authored-remotion',title:meta.title,projectId:p.id,visual,files:Object.fromEntries(finals.map(name=>[name,checksum(path.join(stage,name))]))});
+  writeJson(path.join(stage,'build-manifest.json'),{version:5,sourceMode:'authored-remotion',title:meta.title,projectId:p.id,resolution:res.id,visual,files:Object.fromEntries(finals.map(name=>[name,checksum(path.join(stage,name))]))});
   publish(stage,p,{finals});selesai=true;
   cpSync(audioDir,p.audioDir,{recursive:true});copyFileSync(baru.timeline,p.timeline);
   copyFileSync(path.join(p.out,'subtitle.srt'),path.join(p.cache,'subtitle.srt'));
