@@ -45,6 +45,7 @@ try{
   const pre=loadPreProduction(p.preProduction,{skill:meta.skill,theme:meta.theme});
   writeJson(p.script,pre.naskah);writeJson(p.metadata,{...meta,title:pre.judul});updateProgress(p,{title:pre.judul});
   cpSync(path.join(ROOT,'public/fonts'),path.join(p.publicDir,'fonts'),{recursive:true});
+  if(existsSync(path.join(ROOT,'public/globe')))cpSync(path.join(ROOT,'public/globe'),path.join(p.publicDir,'globe'),{recursive:true});
   const python=existsSync(path.join(ROOT,'.venv/bin/python'))?path.join(ROOT,'.venv/bin/python'):'python3';
   const engine=meta.audio??'local';
   if(engine==='elevenlabs')await siapkanNarasi({teks:pre.naskah.map(s=>s.audio_text),audioDir:p.audioDir,simpanan:path.join(p.cache,'elevenlabs'),signal,cwd:stage,lapor:pesan=>report(3,pesan)});

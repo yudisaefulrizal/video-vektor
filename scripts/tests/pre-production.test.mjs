@@ -32,7 +32,7 @@ test('folders follow the generated title, avoid collisions, and the studio queue
  const choice={style:'animasi-sederhana',skill:'kokbisa'};
  writeJson(p.metadata,{id:p.id,title:'Judul Baru',theme:'Tema awal',...choice});
  const store=new StudioStore({root,launch:()=>{}});
- const job=store.create({title:'Tema awal',...choice});
+ const job=store.create({title:'Tema awal',audio:'local',...choice});
  const next=renameProject(p,'Judul Baru',choice);
  assert.equal(next.id,'aa-ka-judul-baru-2');assert(!existsSync(p.out)&&!existsSync(p.cache));
  assert.equal(readFileSync(path.join(next.out,'video.mp4'),'utf8'),'x');

@@ -7,6 +7,7 @@
   <title>Video Vektor — Studio video</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23007d6b'/%3E%3Cpath d='M12 8l13 8-13 8z' fill='white'/%3E%3C/svg%3E">
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||"dark"}catch(e){document.documentElement.dataset.theme="dark"}</script>
+  <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -14,7 +15,7 @@
   <div class="app-shell">
     <header class="app-header">
       <a class="brand" href="#studio" aria-label="Video Vektor, halaman studio"><span class="brand-symbol" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M8 4.5c-2-1.2-4 .2-4 2.5v18c0 2.3 2 3.7 4 2.5l17-9c2-1 2-4 0-5z" fill="currentColor"/><path d="m12 10 10 6-10 6z" fill="white"/></svg></span><span>Video Vektor</span></a>
-      <nav aria-label="Navigasi utama"><a href="#studio" data-tab="studio" class="nav-link active">Studio</a><a href="#jadwal" data-tab="jadwal" class="nav-link">Jadwal <span id="queue-count" class="nav-count" hidden></span></a><a href="#hasil" data-tab="hasil" class="nav-link">Hasil</a></nav>
+      <nav aria-label="Navigasi utama"><a href="#studio" data-tab="studio" class="nav-link active">Studio</a><a href="#jadwal" data-tab="jadwal" class="nav-link">Jadwal <span id="queue-count" class="nav-count" hidden></span></a><a href="#hasil" data-tab="hasil" class="nav-link">Hasil</a><a href="#aset" data-tab="aset" class="nav-link">List Asset</a><a href="#youtube" data-tab="youtube" class="nav-link">YouTube <span id="youtube-count" class="nav-count" hidden></span></a></nav>
       <span id="connection" class="connection connecting"><span class="status-dot"></span><span>Menghubungkan</span></span>
       <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Ganti tema terang/gelap" title="Ganti tema"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
     </header>
@@ -30,14 +31,11 @@
             <label for="notes">Catatan <span class="muted">(opsional)</span></label>
             <textarea id="notes" name="notes" rows="3" maxlength="2000" placeholder="Arahan tambahan untuk naskah atau video, boleh dikosongkan." aria-describedby="notes-hint"></textarea>
             <div class="input-hint"><span id="notes-hint">Diteruskan ke agen sebagai arahan tambahan.</span></div>
-            <fieldset class="timing-field"><legend>Waktu mulai</legend><div class="segmented-control"><label><input type="radio" name="timing" value="now" checked><span><span class="small-icon" data-icon="play"></span>Sekarang</span></label><label><input type="radio" name="timing" value="schedule"><span><span class="small-icon" data-icon="calendar"></span>Jadwalkan</span></label></div></fieldset>
-            <div id="schedule-fields" class="schedule-fields" hidden><label><span class="sr-only">Tanggal mulai</span><input id="schedule-date" type="date" aria-label="Tanggal mulai"></label><label><span class="sr-only">Jam mulai</span><input id="schedule-time" type="time" value="09:00" aria-label="Jam mulai"></label><span class="timezone-pill">WIB</span></div>
-            <p id="timing-help" class="timing-help">Video akan diproses segera, atau menunggu giliran jika ada proses lain.</p>
             <div class="timeout-field"><label for="timeout-minutes">Timeout (menit)</label><input id="timeout-minutes" name="timeout" type="number" min="0" step="any" value="0" required aria-describedby="timeout-hint"><p id="timeout-hint">0 = tanpa batas. Bisa diubah saat proses berjalan.</p></div>
             <div class="agent-field"><label for="agent">Agen AI</label><select id="agent" name="agent" aria-describedby="agent-hint"><option value="codex">Codex</option><option value="claude">Claude</option><option value="cline">Cline</option><option value="agy">Antigravity (agy)</option></select><p id="agent-hint">Memakai login CLI masing-masing, tanpa API key.</p></div>
             <div class="agent-field"><label for="skill">Skill pra-produksi</label><select id="skill" name="skill" aria-describedby="skill-hint"></select><p id="skill-hint">Menentukan gaya naskah, judul, dan thumbnail.</p></div>
             <div class="agent-field"><label for="style">Gaya video</label><select id="style" name="style" aria-describedby="style-hint"></select><p id="style-hint">Gaya baru ditambahkan sebagai folder di styles/.</p></div>
-            <div class="agent-field"><label for="audio">Suara narasi</label><select id="audio" name="audio" aria-describedby="audio-hint"><option value="local" selected>Lokal (best-destilasi-f5tts)</option><option value="edge">Edge TTS</option><option value="elevenlabs">ElevenLabs</option></select><p id="audio-hint">Lokal memakai model best-destilasi-f5tts.pt. ElevenLabs memakai kuota akun Anda.</p></div>
+            <div class="agent-field"><label for="audio">Suara narasi</label><select id="audio" name="audio" aria-describedby="audio-hint"><option value="local">Lokal (best-destilasi-f5tts)</option><option value="edge">Edge TTS</option><option value="elevenlabs" selected>ElevenLabs</option></select><p id="audio-hint">Bawaan: ElevenLabs (memakai kuota akun Anda). Bisa diganti ke Lokal atau Edge TTS.</p></div>
             <fieldset class="timing-field resolution-field"><legend>Ukuran render</legend><div class="segmented-control"><label><input type="radio" name="resolution" value="480p"><span>480p</span></label><label><input type="radio" name="resolution" value="720p"><span>720p</span></label><label><input type="radio" name="resolution" value="1080p" checked><span>1080p</span></label></div><p class="resolution-hint">Komposisi tetap 16:9; hanya ukuran output video yang diskalakan.</p></fieldset>
             <p id="form-error" class="form-error" role="alert" hidden></p>
             <button id="submit-button" class="button button-primary submit-button" type="submit"><span id="submit-label">Buat video</span><span data-icon="arrow-right"></span></button>
@@ -45,6 +43,472 @@
           <div class="storage-note"><span data-icon="folder"></span><p>Naskah, video, dan audio disimpan<br> dalam satu folder proyek.</p></div>
         </section>
         <section class="panel progress-panel" aria-labelledby="progress-heading"><div id="progress-content" aria-live="polite"><div class="panel-heading"><h2 id="progress-heading">Aktivitas pipeline</h2></div><p class="muted">Memuat status produksi…</p></div><div id="job-controls" hidden></div><section id="session-log" class="session-log" aria-labelledby="session-log-heading" hidden><h3 id="session-log-heading">Aktivitas sesi agen AI</h3><ol id="session-log-items"></ol></section></section>
+      </section>
+      <section id="assets-view" class="assets-view" aria-label="Daftar aset visual reusable" hidden>
+        <div class="asset-switcher" role="tablist" aria-label="Pilih pratinjau aset">
+          <button type="button" class="asset-tab active" role="tab" aria-selected="true" data-asset-preview="maplibre">Map</button>
+          <button type="button" class="asset-tab" role="tab" aria-selected="false" data-asset-preview="timeline">Timeline Sejarah</button>
+          <button type="button" class="asset-tab" role="tab" aria-selected="false" data-asset-preview="dataviz">Data Viz Dinamis</button>
+          <button type="button" class="asset-tab" role="tab" aria-selected="false" data-asset-preview="styles">Gaya Animasi</button>
+        </div>
+        <div id="maplibre-showcase" class="panel globe-showcase" data-preview-panel="maplibre">
+          <div class="globe-stage-wrap">
+            <div id="maplibre-canvas" class="preview-canvas ml-canvas" aria-label="Pratinjau interaktif Peta dan Rute MapLibre"></div>
+            <div class="preview-scrubber">
+              <button type="button" class="scrub-btn" id="ml-play-toggle" aria-label="Jeda atau putar pratinjau peta">Putar</button>
+              <input type="range" id="ml-scrub" min="0" max="100" value="0" aria-label="Geser posisi waktu peta">
+              <span id="ml-pct" class="scrub-pct">0%</span>
+            </div>
+          </div>
+          <div class="globe-sidebar">
+            <div class="panel-heading">
+              <div>
+                <span class="eyebrow">3D &amp; PETA · MAPLIBRE</span>
+                <h2>Map</h2>
+              </div>
+              <span class="badge badge-completed">Satelit</span>
+            </div>
+            <p class="muted">Peta satelit asli (Esri World Imagery) dengan mode globe 3D, zoom level kota, rute lengkung great-circle, marker lokasi, dan batas wilayah GeoJSON.</p>
+            <div class="globe-control-group">
+              <span class="globe-label">Skenario</span>
+              <div class="globe-presets">
+                <button type="button" class="chip active" data-ml-preset="global">SG → SH → LDN → NYC</button>
+                <button type="button" class="chip" data-ml-preset="singapura">Zoom Singapura 3D</button>
+                <button type="button" class="chip" id="ml-replay">Putar ulang</button>
+              </div>
+            </div>
+            <div class="globe-control-group">
+              <div class="globe-code-head">
+                <span class="globe-label">Wilayah tersimpan</span>
+                <span id="wilayah-count" class="soft-label">0 wilayah</span>
+              </div>
+              <div class="globe-toggles">
+                <label class="toggle-chip"><input type="checkbox" id="ml-opt-batas" checked><span>Batas wilayah</span></label>
+              </div>
+              <div class="globe-presets" id="ml-wilayah-list"><span class="muted" style="font-size:12px">Memuat wilayah…</span></div>
+              <p class="globe-note">Tambah wilayah baru: <code>node scripts/aset/globe-wilayah.mjs "Turki"</code></p>
+            </div>
+            <div class="globe-control-group">
+              <div class="globe-code-head">
+                <span class="globe-label">Cuplikan Remotion</span>
+                <button type="button" class="row-action" id="copy-ml-code">Salin kode</button>
+              </div>
+              <pre id="ml-snippet" class="globe-snippet"></pre>
+            </div>
+          </div>
+        </div>
+        <div id="timeline-showcase" class="panel globe-showcase" data-preview-panel="timeline" hidden>
+          <div class="globe-stage-wrap">
+            <div id="timeline-canvas" class="preview-canvas" aria-label="Pratinjau interaktif Timeline Sejarah"></div>
+            <div class="preview-scrubber">
+              <button type="button" class="scrub-btn" id="tl-play-toggle" aria-label="Jeda atau putar pratinjau">Jeda</button>
+              <input type="range" id="tl-scrub" min="0" max="100" value="0" aria-label="Geser posisi waktu timeline">
+              <span id="tl-pct" class="scrub-pct">0%</span>
+            </div>
+          </div>
+          <div class="globe-sidebar">
+            <div class="panel-heading">
+              <div>
+                <span class="eyebrow">KRONOLOGI &amp; CERITA</span>
+                <h2>Timeline Sejarah</h2>
+              </div>
+              <span class="badge badge-completed">Siap pakai</span>
+            </div>
+            <p class="muted">Garis waktu sinematik dengan kamera pan otomatis, badge era, dan kartu milestone bergantian atas-bawah.</p>
+            <div class="globe-control-group">
+              <span class="globe-label">Tema visual</span>
+              <div class="segmented-control">
+                <label><input type="radio" name="tl-tema" value="gelap" checked><span>Gelap</span></label>
+                <label><input type="radio" name="tl-tema" value="hangat"><span>Hangat</span></label>
+                <label><input type="radio" name="tl-tema" value="terang"><span>Terang</span></label>
+              </div>
+            </div>
+            <div class="globe-control-group">
+              <span class="globe-label">Contoh cerita</span>
+              <div class="globe-presets">
+                <button type="button" class="chip active" data-tl-preset="teknologi">Evolusi Teknologi</button>
+                <button type="button" class="chip" data-tl-preset="nusantara">Sejarah Nusantara</button>
+                <button type="button" class="chip" id="tl-replay">Putar ulang</button>
+              </div>
+            </div>
+            <div class="globe-control-group">
+              <div class="globe-code-head">
+                <span class="globe-label">Cuplikan Remotion</span>
+                <button type="button" class="row-action" id="copy-tl-code">Salin kode</button>
+              </div>
+              <pre id="tl-snippet" class="globe-snippet"></pre>
+            </div>
+          </div>
+        </div>
+        <div id="dataviz-showcase" class="panel globe-showcase" data-preview-panel="dataviz" hidden>
+          <div class="globe-stage-wrap">
+            <div id="dataviz-canvas" class="preview-canvas" aria-label="Pratinjau interaktif Data Viz Dinamis"></div>
+            <div class="preview-scrubber">
+              <button type="button" class="scrub-btn" id="dv-play-toggle" aria-label="Jeda atau putar pratinjau">Jeda</button>
+              <input type="range" id="dv-scrub" min="0" max="100" value="0" aria-label="Geser posisi waktu grafik">
+              <span id="dv-pct" class="scrub-pct">0%</span>
+            </div>
+          </div>
+          <div class="globe-sidebar">
+            <div class="panel-heading">
+              <div>
+                <span class="eyebrow">GRAFIK &amp; SKALA</span>
+                <h2>Data Viz Dinamis</h2>
+              </div>
+              <span class="badge badge-completed">3 mode</span>
+            </div>
+            <p class="muted">Line Chart progresif, Perbandingan Skala proporsional (lingkaran/batang + rasio otomatis), dan Counter angka besar.</p>
+            <div class="globe-control-group">
+              <span class="globe-label">Mode grafik</span>
+              <div class="segmented-control">
+                <label><input type="radio" name="dv-mode" value="line" checked><span>Line Chart</span></label>
+                <label><input type="radio" name="dv-mode" value="skala"><span>Skala</span></label>
+                <label><input type="radio" name="dv-mode" value="counter"><span>Counter</span></label>
+              </div>
+            </div>
+            <div class="globe-control-group" id="dv-skala-group" hidden>
+              <span class="globe-label">Bentuk perbandingan</span>
+              <div class="segmented-control">
+                <label><input type="radio" name="dv-bentuk" value="lingkaran" checked><span>Lingkaran</span></label>
+                <label><input type="radio" name="dv-bentuk" value="batang"><span>Batang</span></label>
+              </div>
+            </div>
+            <div class="globe-control-group">
+              <span class="globe-label">Tema visual</span>
+              <div class="segmented-control">
+                <label><input type="radio" name="dv-tema" value="gelap" checked><span>Gelap</span></label>
+                <label><input type="radio" name="dv-tema" value="hangat"><span>Hangat</span></label>
+                <label><input type="radio" name="dv-tema" value="terang"><span>Terang</span></label>
+              </div>
+            </div>
+            <div class="globe-control-group">
+              <div class="globe-code-head">
+                <span class="globe-label">Cuplikan Remotion</span>
+                <div class="job-actions">
+                  <button type="button" class="row-action" id="dv-replay">Putar ulang</button>
+                  <button type="button" class="row-action" id="copy-dv-code">Salin kode</button>
+                </div>
+              </div>
+              <pre id="dv-snippet" class="globe-snippet"></pre>
+            </div>
+          </div>
+        </div>
+        <div id="styles-showcase" class="panel styles-showcase" data-preview-panel="styles" hidden>
+          <div class="queue-header">
+            <div>
+              <h2>Gaya animasi</h2>
+              <p class="muted">Dibaca langsung dari folder <code>styles/</code>. Tambah folder gaya baru untuk langsung muncul di sini dan di dropdown produksi.</p>
+            </div>
+            <span id="styles-count" class="soft-label">0 gaya</span>
+          </div>
+          <div id="styles-grid" class="styles-grid"><p class="muted">Memuat daftar gaya animasi…</p></div>
+        </div>
+        <section class="panel asset-catalog-panel">
+          <div class="queue-header">
+            <div>
+              <h2>Katalog aset reusable</h2>
+              <p class="muted">Modul visual siap pakai yang dapat diambil dan disesuaikan sistem untuk tiap proyek.</p>
+            </div>
+            <span id="asset-count" class="soft-label"></span>
+          </div>
+          <div id="asset-grid" class="asset-grid"><p class="muted">Memuat daftar aset…</p></div>
+        </section>
+      </section>
+      <section id="youtube-view" class="youtube-view" aria-label="Daftar akun YouTube" hidden>
+        <section class="panel yt-header-panel">
+          <div class="yt-header-row">
+            <div>
+              <span class="eyebrow">AUTENTIKASI OAUTH 2.0</span>
+              <h2>Akun YouTube terhubung</h2>
+              <p class="muted">Login satu atau beberapa channel Google/YouTube untuk menyiapkan upload video langsung dari Studio.</p>
+            </div>
+            <div class="yt-header-actions">
+              <button type="button" class="button" id="yt-reload">Muat ulang</button>
+              <a class="button button-primary" id="yt-add-account" href="/api/youtube/auth">Tambah akun YouTube</a>
+            </div>
+          </div>
+          <div id="yt-setup-notice" class="yt-setup-notice" hidden>
+            <div>
+              <h3>Konfigurasi Google OAuth belum lengkap</h3>
+              <p>Tambahkan kredensial dari Google Cloud Console (YouTube Data API v3) ke file <code>.env</code>, lalu restart server studio:</p>
+              <pre class="yt-env-snippet">GOOGLE_CLIENT_ID=isi-client-id-anda
+GOOGLE_CLIENT_SECRET=isi-client-secret-anda
+GOOGLE_REDIRECT_URI=<span id="yt-redirect-uri-env">http://localhost:8077/api/youtube/callback</span></pre>
+              <div class="yt-redirect-row">
+                <span class="muted">Authorized redirect URI:</span>
+                <code id="yt-redirect-uri">http://localhost:8077/api/youtube/callback</code>
+                <button type="button" class="row-action" id="yt-copy-redirect">Salin URI</button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="panel yt-list-panel">
+          <div class="queue-header">
+            <div>
+              <h2>Daftar channel</h2>
+              <p class="muted">Token disimpan aman secara lokal di server dan tidak dikirim ke browser.</p>
+            </div>
+            <span id="yt-account-count" class="soft-label">0 akun</span>
+          </div>
+          <div id="yt-accounts-list" class="yt-accounts-list"><p class="muted">Memuat daftar akun YouTube…</p></div>
+        </section>
+      </section>
+      <section id="konten-view" class="konten-view" aria-label="Daftar konten channel" hidden>
+        <section class="panel konten-header-panel">
+          <div class="konten-header-row">
+            <div class="konten-channel-meta">
+              <a href="#youtube" class="konten-back">&larr; Kembali ke daftar channel</a>
+              <div id="konten-channel-info" class="konten-channel-info"><h2>Daftar konten</h2></div>
+            </div>
+            <div class="yt-header-actions">
+              <button type="button" class="button" id="konten-reload">Muat ulang</button>
+              <button type="button" class="button" id="konten-toggle-import">Import JSON</button>
+              <button type="button" class="button button-primary" id="konten-toggle-form">+ Tambah konten</button>
+            </div>
+          </div>
+          <form id="konten-form" class="konten-form" hidden>
+            <div class="konten-form-grid">
+              <div class="konten-field konten-field-wide">
+                <label for="konten-title">Tema video</label>
+                <input id="konten-title" name="title" type="text" minlength="3" maxlength="200" placeholder="Cerita atau topik video untuk channel ini..." required>
+              </div>
+              <div class="konten-field konten-field-wide">
+                <label for="konten-notes">Catatan <span class="muted">(opsional)</span></label>
+                <textarea id="konten-notes" name="notes" rows="2" maxlength="2000" placeholder="Arahan tambahan untuk naskah atau visual..."></textarea>
+              </div>
+              <div class="konten-field">
+                <label for="konten-agent">Agen AI</label>
+                <select id="konten-agent" name="agent">
+                  <option value="codex">Codex</option>
+                  <option value="claude">Claude</option>
+                  <option value="cline">Cline</option>
+                  <option value="agy">Antigravity (agy)</option>
+                </select>
+              </div>
+              <div class="konten-field">
+                <label for="konten-skill">Skill pra-produksi</label>
+                <select id="konten-skill" name="skill"></select>
+              </div>
+              <div class="konten-field">
+                <label for="konten-style">Gaya video</label>
+                <select id="konten-style" name="style"></select>
+              </div>
+              <div class="konten-field">
+                <label for="konten-audio">Suara narasi</label>
+                <select id="konten-audio" name="audio">
+                  <option value="local">Lokal (best-destilasi-f5tts)</option>
+                  <option value="edge">Edge TTS</option>
+                  <option value="elevenlabs" selected>ElevenLabs</option>
+                </select>
+              </div>
+              <div class="konten-field">
+                <label for="konten-resolution">Ukuran render</label>
+                <select id="konten-resolution" name="resolution">
+                  <option value="480p">480p</option>
+                  <option value="720p">720p</option>
+                  <option value="1080p" selected>1080p</option>
+                </select>
+              </div>
+            </div>
+            <p id="konten-form-error" class="form-error" role="alert" hidden></p>
+            <div class="konten-form-actions">
+              <button type="button" class="button" id="konten-cancel-form">Batal</button>
+              <button type="submit" class="button button-primary" id="konten-submit">Simpan konten</button>
+            </div>
+          </form>
+          <form id="konten-import-form" class="konten-form" hidden>
+            <div class="konten-form-grid">
+              <div class="konten-field konten-field-wide">
+                <label for="konten-import-file">Pilih file JSON <span class="muted">(format: contoh-impor-konten.json)</span></label>
+                <input id="konten-import-file" type="file" accept=".json,application/json">
+              </div>
+              <div class="konten-field konten-field-wide">
+                <label for="konten-import-text">Atau tempel isi JSON</label>
+                <textarea id="konten-import-text" rows="5" placeholder='[{"tema": "Literasi keuangan"}, {"tema": "Kesehatan sehari-hari"}]'></textarea>
+              </div>
+              <div class="konten-field">
+                <label for="konten-import-agent">Agen AI default</label>
+                <select id="konten-import-agent">
+                  <option value="codex">Codex</option>
+                  <option value="claude">Claude</option>
+                  <option value="cline">Cline</option>
+                  <option value="agy">Antigravity (agy)</option>
+                </select>
+              </div>
+              <div class="konten-field">
+                <label for="konten-import-skill">Skill pra-produksi default</label>
+                <select id="konten-import-skill"></select>
+              </div>
+              <div class="konten-field">
+                <label for="konten-import-style">Gaya video default</label>
+                <select id="konten-import-style"></select>
+              </div>
+              <div class="konten-field">
+                <label for="konten-import-audio">Suara narasi default</label>
+                <select id="konten-import-audio">
+                  <option value="local">Lokal (best-destilasi-f5tts)</option>
+                  <option value="edge">Edge TTS</option>
+                  <option value="elevenlabs" selected>ElevenLabs</option>
+                </select>
+              </div>
+              <div class="konten-field">
+                <label for="konten-import-resolution">Ukuran render default</label>
+                <select id="konten-import-resolution">
+                  <option value="480p">480p</option>
+                  <option value="720p">720p</option>
+                  <option value="1080p" selected>1080p</option>
+                </select>
+              </div>
+            </div>
+            <p class="target-hint">Format wajib: array objek dengan properti <code>tema</code> (contoh: <code>[{"tema": "Literasi keuangan"}]</code>). Tema yang sudah ada otomatis dilewati.</p>
+            <p id="konten-import-error" class="form-error" role="alert" hidden></p>
+            <div class="konten-form-actions">
+              <button type="button" class="button" id="konten-cancel-import">Batal</button>
+              <button type="submit" class="button button-primary" id="konten-import-submit">Import sekarang</button>
+            </div>
+          </form>
+        </section>
+        <section class="panel konten-list-panel">
+          <div class="queue-header">
+            <div>
+              <h2>Daftar konten</h2>
+              <p class="muted">Rencana video per channel beserta variabel produksi, status produksi, dan status publis.</p>
+            </div>
+            <span id="konten-count" class="soft-label">0 konten</span>
+          </div>
+          <div class="table-scroll">
+            <table class="konten-table">
+              <thead>
+                <tr>
+                  <th scope="col">Tema</th>
+                  <th scope="col">Variabel video</th>
+                  <th scope="col">Status produksi</th>
+                  <th scope="col">Status publis</th>
+                  <th scope="col" class="actions-heading">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="konten-body">
+                <tr><td colspan="5" class="empty-table">Memuat daftar konten…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+      <section id="target-view" class="target-view" aria-label="Pengaturan target konten channel" hidden>
+        <section class="panel konten-header-panel">
+          <div class="konten-header-row">
+            <div class="konten-channel-meta">
+              <a href="#youtube" class="konten-back">&larr; Kembali ke daftar channel</a>
+              <div id="target-channel-info" class="konten-channel-info"><h2>Target konten</h2></div>
+            </div>
+            <div class="yt-header-actions">
+              <a id="target-open-konten" class="button" href="#youtube">Buka daftar konten</a>
+              <button type="button" class="button" id="target-reload">Muat ulang</button>
+            </div>
+          </div>
+        </section>
+        <section id="target-stats" class="target-stats-grid" aria-label="Ringkasan target dan stok"></section>
+        <section class="panel target-form-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">PENGATURAN JADWAL &amp; STOK</span>
+              <h2>Target harian, jam posting &amp; stok siap</h2>
+            </div>
+          </div>
+          <form id="target-form" class="target-form">
+            <label class="target-switch">
+              <input type="checkbox" id="target-enabled" checked>
+              <span>Aktifkan target konten untuk channel ini</span>
+            </label>
+            <div class="konten-field">
+              <div class="target-times-head">
+                <label>3 Jadwal posting harian (WIB)</label>
+                <span id="target-daily-badge" class="soft-label">Target: 1 video/hari</span>
+              </div>
+              <div id="target-slots-list" class="target-slots-list"></div>
+              <p class="target-hint">Centang slot yang ingin diaktifkan. Target harian otomatis mengikuti jumlah slot aktif (0 aktif = dijeda).</p>
+            </div>
+            <div class="konten-field target-min-stock-field">
+              <label for="target-min-stock">Target stok konten siap minimal</label>
+              <input id="target-min-stock" type="number" min="0" max="50" step="1" value="3" required>
+              <p class="target-hint">Batas aman video berstatus selesai yang belum dipublis.</p>
+            </div>
+            <div class="target-prefs">
+              <span class="globe-label">Otomatisasi jadwal &amp; produksi</span>
+              <label class="target-check">
+                <input type="checkbox" id="target-auto-produce">
+                <span>Produksi otomatis dari daftar konten saat stok siap di bawah minimal (otomatis jeda jika tidak ada konten draft)</span>
+              </label>
+              <label class="target-check">
+                <input type="checkbox" id="target-auto-publish">
+                <span>Publis otomatis (Public) sesuai slot jam posting WIB (otomatis jeda saat stok habis, aktif lagi di jadwal berikutnya)</span>
+              </label>
+            </div>
+            <p id="target-form-error" class="form-error" role="alert" hidden></p>
+            <div class="konten-form-actions">
+              <button type="submit" class="button button-primary" id="target-submit">Simpan target konten</button>
+            </div>
+          </form>
+        </section>
+        <section class="panel konten-list-panel">
+          <div class="queue-header">
+            <div>
+              <h2>Konten siap tayang</h2>
+              <p class="muted">Video yang sudah selesai diproduksi dan belum dipublis ke channel ini.</p>
+            </div>
+            <span id="target-ready-count" class="soft-label">0 siap</span>
+          </div>
+          <div id="target-ready-list" class="target-ready-list"><p class="muted">Memuat stok konten siap…</p></div>
+        </section>
+      </section>
+      <section id="jadwal-view" class="jadwal-view" aria-label="Jadwal lintas channel dan log otomasi" hidden>
+        <section class="panel jadwal-panel">
+          <div class="queue-header">
+            <div>
+              <h2>Jadwal lintas channel</h2>
+              <p class="muted">Ringkasan slot posting aktif, stok siap, status produksi otomatis, dan status publis semua channel.</p>
+            </div>
+            <div class="yt-header-actions">
+              <button type="button" class="button" id="jadwal-reload">Muat ulang</button>
+              <button type="button" class="button button-primary" id="jadwal-run-tick">Jalankan cek sekarang</button>
+            </div>
+          </div>
+          <div id="jadwal-channels" class="jadwal-channels-grid"><p class="muted">Memuat ringkasan channel…</p></div>
+        </section>
+        <section class="panel jadwal-panel">
+          <div class="queue-header">
+            <div>
+              <h2>Log otomasi &amp; aktivitas</h2>
+              <p class="muted">Catatan auto-produksi, auto-publis, jeda stok habis, dan error (waktu WIB).</p>
+            </div>
+            <span id="jadwal-log-count" class="soft-label">0 log</span>
+          </div>
+          <div id="jadwal-logs" class="jadwal-logs"><p class="muted">Belum ada aktivitas otomasi.</p></div>
+        </section>
+      </section>
+      <section id="gaya-view" class="gaya-view" aria-label="Contoh gaya animasi" hidden>
+        <section class="panel konten-header-panel">
+          <div class="konten-header-row">
+            <div class="konten-channel-meta">
+              <a href="#aset" id="gaya-back" class="konten-back">&larr; Kembali ke Gaya Animasi</a>
+              <div id="gaya-header-info"><h2>Contoh gaya</h2></div>
+              <p id="gaya-desc" class="muted"></p>
+            </div>
+            <div class="yt-header-actions">
+              <button type="button" class="button" id="gaya-copy-id">Salin ID gaya</button>
+            </div>
+          </div>
+        </section>
+        <section class="panel gaya-preview-panel">
+          <div class="queue-header">
+            <div>
+              <h2>Contoh</h2>
+              <p class="muted">Semua contoh adegan, komposisi, dan gerak untuk gaya ini.</p>
+            </div>
+            <span id="gaya-path" class="soft-label"></span>
+          </div>
+          <div id="gaya-examples-grid" class="gaya-examples-grid"></div>
+        </section>
       </section>
       <section id="queue-section" class="panel queue-panel" aria-labelledby="queue-heading"><div class="queue-header"><div><h2 id="queue-heading">Antrean & hasil</h2><p id="queue-description" class="muted">Semua cerita Anda, di satu tempat.</p></div><span id="item-count" class="soft-label"></span></div><div class="table-scroll"><table><thead><tr><th scope="col">Judul</th><th scope="col">Mulai</th><th scope="col">Status</th><th scope="col" class="actions-heading">Aksi</th></tr></thead><tbody id="queue-body"><tr><td colspan="4" class="empty-table">Memuat proyek…</td></tr></tbody></table></div></section>
       <footer class="app-footer"><span><span class="tiny-dot"></span> Dibuat untuk cerita yang terus bergerak.</span><span>Remotion</span></footer>

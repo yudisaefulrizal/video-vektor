@@ -6,7 +6,6 @@ build/
 __pycache__/
 out/
 hasil/
-data-audio/
 public/audio/
 public/timeline.json
 *.log

@@ -14,6 +14,7 @@ const BANTUAN = `Perintah:
   screenshot <id> <url> [--mode layar|penuh|elemen] [--selektor s] [--sorot teks]
   cari-peta <nama wilayah>
   peta <id> <nama wilayah> [--nomor 0]
+  globe-wilayah <nama wilayah> [id]  simpan batas wilayah ke katalog globe 3D
   periksa <id>                   membuat lembar frame untuk dilihat
   lolos <id> "<apa yang terlihat>"
   tolak <id>
@@ -56,6 +57,10 @@ const kerja = {
     const pilihan = (await m.cariPeta(b))[Number(values.nomor || 0)];
     if (!pilihan) throw new Error('Wilayah tidak ditemukan.');
     tampil(await m.pakaiPeta(a, pilihan, {dir}));
+  },
+  'globe-wilayah': async () => {
+    const {tambahWilayah} = await import('./aset/globe-wilayah.mjs');
+    tampil(await tambahWilayah(a, {id: b, nomor: Number(values.nomor || 0)}));
   },
   periksa: async () => tampil(await (await import('./aset/periksa.mjs')).periksa(a, catatanAset(a), {dir, keluar: path.join(p.cache, 'periksa')})),
   lolos: async () => {

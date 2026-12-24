@@ -1,0 +1,5 @@
+{
+  "text": "Di dalamnya, huruf diubah menjadi Character Embedding dan Speaker Embedding, lalu disisir oleh empat blok ConvNeXt untuk menangkap pola bunyi lokal.",
+  "tagged_text": "[playful] Di dalamnya, huruf diubah menjadi Character Embedding dan Speaker Embedding, lalu disisir oleh empat blok ConvNeXt untuk menangkap pola bunyi lokal.",
+  "nama_suara": "yudi"
+}

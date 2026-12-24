@@ -1,0 +1,240 @@
+import path from 'node:path';
+import {ROOT,readJson,writeJson} from './pipeline.mjs';
+
+const SLOT_WINDOW_MINUTES=5;
+const MAX_LOGS=200;
+const read=(file,fallback=null)=>{try{return readJson(file);}catch{return fallback;}};
+
+function wibParts(ms){
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{
+  timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+ }).formatToParts(new Date(ms)).map(p=>[p.type,p.value]));
+ const dateKey=`${parts.year}-${parts.month}-${parts.day}`;
+ const minutes=Number(parts.hour)*60+Number(parts.minute);
+ return {dateKey,minutes,hhmm:`${parts.hour}:${parts.minute}`};
+}
+function toMinutes(hhmm){
+ const [h,m]=hhmm.split(':').map(Number);
+ return h*60+m;
+}
+
+export function evaluateAutomation({account,target,stats}){
+ let scheduleState='active',scheduleLabel='Aktif';
+ if(!target.enabled||!target.postTimes?.length){
+  scheduleState='paused_manual';
+  scheduleLabel=target.enabled?'Tidak ada slot aktif':'Dijeda manual';
+ }else if(stats.readyCount===0){
+  scheduleState='paused_empty_stock';
+  scheduleLabel='Dijeda (stok habis)';
+ }else if(!account||account.status==='disconnected'){
+  scheduleState='paused_disconnected';
+  scheduleLabel='Dijeda (channel terputus)';
+ }else if(!target.autoPublish){
+  scheduleState='manual';
+  scheduleLabel='Siap (publis manual)';
+ }
+
+ let produceState='off',produceLabel='Nonaktif';
+ if(target.enabled&&target.autoProduce){
+  const effectiveStock=(stats.readyCount??0)+(stats.inProgressCount??0);
+  if(effectiveStock>=target.minReadyStock){
+   produceState='sufficient';
+   produceLabel='Stok mencukupi';
+  }else if((stats.draftCount??0)===0){
+   produceState='paused_no_draft';
+   produceLabel='Dijeda (tidak ada konten draft)';
+  }else{
+   produceState='active';
+   produceLabel='Aktif mengisi stok';
+  }
+ }
+
+ return {
+  scheduleState,
+  scheduleLabel,
+  scheduleNote:scheduleState==='paused_empty_stock'
+   ? 'Jadwal jeda sementara sampai stok siap tersedia lagi, lalu aktif untuk jadwal berikutnya.'
+   : null,
+  produceState,
+  produceLabel,
+  produceNote:produceState==='paused_no_draft'
+   ? 'Stok di bawah minimal, tetapi tidak ada daftar konten yang belum diproduksi.'
+   : null
+ };
+}
+
+export class YouTubeAutomation{
+ constructor({root=ROOT,store,youtube,uploader,content,targets,now=Date.now,onChange=()=>{}}={}){
+  this.root=root;
+  this.store=store;
+  this.youtube=youtube;
+  this.uploader=uploader;
+  this.content=content;
+  this.targets=targets;
+  this.now=now;
+  this.onChange=onChange;
+  this.file=path.join(root,'.cache/video-pipeline/studio/youtube-automation.json');
+  const saved=read(this.file,{});
+  this.state=saved&&typeof saved==='object'&&!Array.isArray(saved)?saved:{lastSlots:{},logs:[],lastStates:{}};
+  if(!this.state.lastSlots||typeof this.state.lastSlots!=='object')this.state.lastSlots={};
+  if(!Array.isArray(this.state.logs))this.state.logs=[];
+  if(!this.state.lastStates||typeof this.state.lastStates!=='object')this.state.lastStates={};
+  this.timer=null;
+  this.running=false;
+ }
+ save(){
+  writeJson(this.file,this.state);
+ }
+ addLog({level='info',category='sistem',channelId=null,channelTitle=null,message,url=null}={}){
+  const entry={
+   at:new Date(this.now()).toISOString(),
+   level,
+   category,
+   channelId,
+   channelTitle,
+   message:String(message??''),
+   url:url??null
+  };
+  this.state.logs.unshift(entry);
+  if(this.state.logs.length>MAX_LOGS)this.state.logs.length=MAX_LOGS;
+  this.save();
+  return entry;
+ }
+ logStateTransition(channelId,channelTitle,auto){
+  const prev=this.state.lastStates[channelId]??{};
+  if(auto.scheduleState!==prev.scheduleState){
+   if(auto.scheduleState==='paused_empty_stock'){
+    this.addLog({level:'warn',category:'jeda',channelId,channelTitle,message:`Jadwal posting dijeda otomatis karena stok konten siap habis.`});
+   }else if(prev.scheduleState==='paused_empty_stock'&&auto.scheduleState==='active'){
+    this.addLog({level:'info',category:'publis',channelId,channelTitle,message:`Stok tersedia kembali. Jadwal posting aktif lagi untuk slot berikutnya.`});
+   }
+  }
+  if(auto.produceState!==prev.produceState){
+   if(auto.produceState==='paused_no_draft'){
+    this.addLog({level:'warn',category:'jeda',channelId,channelTitle,message:`Auto-produksi dijeda: stok di bawah minimal tetapi tidak ada daftar konten draft.`});
+   }else if(prev.produceState==='paused_no_draft'&&auto.produceState==='active'){
+    this.addLog({level:'info',category:'produksi',channelId,channelTitle,message:`Konten draft baru terdeteksi. Auto-produksi aktif kembali.`});
+   }
+  }
+  this.state.lastStates[channelId]={scheduleState:auto.scheduleState,produceState:auto.produceState};
+ }
+ overview(){
+  const channels=(this.youtube.accounts??[]).map(raw=>{
+   const account=this.youtube.publicAccount({...raw});
+   const target=this.targets.get(raw.id);
+   const stats=this.targets.stats(raw.id,{content:this.content,store:this.store,uploader:this.uploader});
+   const automation=evaluateAutomation({account,target,stats});
+   return {channel:account,target,stats,automation};
+  });
+  return {
+   channels,
+   logs:this.state.logs.slice(0,100),
+   updatedAt:new Date(this.now()).toISOString()
+  };
+ }
+ statusFor(channelId){
+  const rawAccount=this.youtube.accounts?.find(a=>a.id===channelId);
+  const account=rawAccount?this.youtube.publicAccount({...rawAccount}):null;
+  const target=this.targets.get(channelId);
+  const stats=this.targets.stats(channelId,{content:this.content,store:this.store,uploader:this.uploader});
+  return evaluateAutomation({account,target,stats});
+ }
+ start(intervalMs=30e3){
+  if(this.timer)return;
+  this.timer=setInterval(()=>{this.tick().catch(err=>console.error('Otomasi YouTube:',err.message));},intervalMs);
+ }
+ stop(){
+  if(this.timer){clearInterval(this.timer);this.timer=null;}
+ }
+ async tick(){
+  if(this.running)return {produced:[],published:[]};
+  this.running=true;
+  const produced=[],published=[];
+  try{
+   const {dateKey,minutes}=wibParts(this.now());
+   const accounts=this.youtube.accounts??[];
+   for(const raw of accounts){
+    const channelId=raw.id;
+    const account=this.youtube.publicAccount({...raw});
+    const target=this.targets.get(channelId);
+    if(!target.enabled)continue;
+
+    const stats=this.targets.stats(channelId,{content:this.content,store:this.store,uploader:this.uploader});
+    const autoEval=evaluateAutomation({account,target,stats});
+    this.logStateTransition(channelId,account.title,autoEval);
+
+    // 1. Auto-produce: only when stock + in-progress < minReadyStock AND there is at least 1 draft item
+    if(target.autoProduce){
+     const effectiveStock=stats.readyCount+stats.inProgressCount;
+     if(effectiveStock<target.minReadyStock&&stats.draftCount>0){
+      const channelItems=this.content.listForChannel(channelId,{store:this.store,uploader:this.uploader});
+      const drafts=channelItems.filter(i=>i.productionStatus==='draft');
+      // Pick oldest draft first (FIFO)
+      const nextDraft=drafts.sort((a,b)=>String(a.createdAt??'').localeCompare(String(b.createdAt??'')))[0];
+      if(nextDraft){
+       try{
+        const job=this.store.create({
+         title:nextDraft.title,
+         notes:nextDraft.notes,
+         agent:nextDraft.agent,
+         skill:nextDraft.skill,
+         style:nextDraft.style,
+         audio:nextDraft.audio,
+         resolution:nextDraft.resolution,
+         timeoutSeconds:nextDraft.timeoutSeconds??0
+        });
+        this.content.linkJob(nextDraft.id,job);
+        this.store.tick();
+        this.onChange();
+        this.addLog({level:'success',category:'produksi',channelId,channelTitle:account.title,message:`Auto-produksi memulai “${nextDraft.title}”.`});
+        produced.push({channelId,itemId:nextDraft.id,jobId:job.id});
+       }catch(err){
+        this.addLog({level:'error',category:'produksi',channelId,channelTitle:account.title,message:`Auto-produksi gagal: ${err.message}`});
+        console.error(`Auto-produksi ${channelId}:`,err.message);
+       }
+      }
+     }
+    }
+
+    // 2. Auto-publish: pauses automatically when readyCount === 0, resumes on next due slot when stock returns
+    if(target.autoPublish&&account.status!=='disconnected'&&target.postTimes.length>0){
+     if(stats.readyCount===0)continue;
+     const dueSlot=target.postTimes.find(slot=>{
+      const diff=minutes-toMinutes(slot);
+      return diff>=0&&diff<SLOT_WINDOW_MINUTES;
+     });
+     if(!dueSlot)continue;
+     const slotKey=`${dateKey}|${dueSlot}`;
+     if(this.state.lastSlots[channelId]===slotKey)continue;
+
+     const readyItem=stats.readyItems[0];
+     if(!readyItem?.projectId)continue;
+     const result=(this.store.results?.()??[]).find(r=>r.id===readyItem.projectId);
+     if(!result)continue;
+
+     try{
+      this.state.lastSlots[channelId]=slotKey;
+      this.save();
+      const upload=await this.uploader.uploadProjectVideo({
+       projectId:readyItem.projectId,
+       channelId,
+       title:result.title??readyItem.title,
+       description:result.caption??result.title??readyItem.title,
+       includeThumbnail:true,
+       privacyStatus:'public'
+      });
+      this.addLog({level:'success',category:'publis',channelId,channelTitle:account.title,message:`Auto-publis berhasil pada slot ${dueSlot} WIB: “${upload.title}”.`,url:upload.url});
+      published.push({channelId,itemId:readyItem.id,videoId:upload.videoId,slot:slotKey});
+     }catch(err){
+      this.addLog({level:'error',category:'publis',channelId,channelTitle:account.title,message:`Auto-publis slot ${dueSlot} WIB gagal: ${err.message}`});
+      console.error(`Auto-publis ${channelId}:`,err.message);
+     }
+    }
+   }
+   this.save();
+   return {produced,published};
+  }finally{
+   this.running=false;
+  }
+ }
+}

@@ -43,6 +43,12 @@ test('the repository ships the cat style as the complete default',()=>{
  assert.ok(listStyles().some(s=>s.id===DEFAULT_STYLE));
 });
 test('studio jobs store and launch the chosen style',t=>{
+ const prevKey=process.env.apikey_elevenlabs,prevVoice=process.env.voiceId;
+ process.env.apikey_elevenlabs='test-key';process.env.voiceId='test-voice';
+ t.after(()=>{
+  if(prevKey===undefined)delete process.env.apikey_elevenlabs;else process.env.apikey_elevenlabs=prevKey;
+  if(prevVoice===undefined)delete process.env.voiceId;else process.env.voiceId=prevVoice;
+ });
  const root=mkdtempSync(path.join(os.tmpdir(),'video-style-store-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  const launched=[];
  const store=new StudioStore({root,launch:job=>{launched.push(job);throw new Error('stop');}});

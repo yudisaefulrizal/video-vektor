@@ -11,6 +11,7 @@ import {AGENTS,DEFAULT_AGENT,resolveAgent} from './agent-session.mjs';
 import {pilihSuara,pengaturan} from './elevenlabs.mjs';
 import {DEFAULT_STYLE,listStyles,resolveStyle} from './styles.mjs';
 import {DEFAULT_RESOLUTION,RESOLUTIONS,resolveResolution} from './media.mjs';
+import {pruneProjectAssets} from './prune-assets.mjs';
 
 export const STEPS=['Folder proyek','Pra-produksi','Narasi','Visual & animasi','Thumbnail','Render video','Gabungkan audio','Simpan & bersihkan'];
 const isActive=job=>['running','stopping'].includes(job.state);
@@ -240,6 +241,12 @@ export class StudioStore{
   job.error=job.state==='completed'?null:job.state==='stopped'?'Dihentikan oleh pengguna.':job.state==='timed_out'?summary:error||'Proses terhenti. Naskah, audio, dan kode tetap tersedia.';
   if(job.state==='failed'&&!this.closing&&!this.deleting.has(job.projectId)&&(job.autoRetries??0)<this.maxAutoRetries){
    Object.assign(job,{state:'queued',scheduledAt:null,startedAt:null,finishedAt:null,pid:null,stopRequested:false,autoRetries:(job.autoRetries??0)+1});
+  }
+  if(job.state==='completed'&&job.projectId){
+   try{
+    const cleaned=pruneProjectAssets(this.root,job.projectId);
+    if(cleaned.removed.length)console.log(`Bersihkan aset ${job.projectId}: hemat ${(cleaned.bytes/1048576).toFixed(1)} MB (${cleaned.removed.length} item).`);
+   }catch(error){console.error(`Gagal membersihkan aset ${job.projectId}:`,error.message);}
   }
   this.save();
  }

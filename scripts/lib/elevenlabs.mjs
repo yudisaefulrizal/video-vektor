@@ -55,7 +55,7 @@ export async function suara(teks,{simpanan,setelan,signal,ambil=fetch}){
 
 export const SUARA={local:'Lokal (best-destilasi-f5tts)',edge:'Edge TTS',elevenlabs:'ElevenLabs'};
 export function pilihSuara(value){
- const id=String(value||'local').trim().toLowerCase();
+ const id=String(value||'elevenlabs').trim().toLowerCase();
  if(!Object.hasOwn(SUARA,id))throw new Error(`Suara narasi tidak dikenal: ${value}. Pilih local, edge, atau elevenlabs.`);
  return id;
 }

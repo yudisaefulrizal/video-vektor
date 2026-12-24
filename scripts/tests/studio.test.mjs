@@ -13,6 +13,12 @@ import {progressReporter} from '../lib/progress.mjs';
 import {writeJson} from '../lib/pipeline.mjs';
 
 function fixture(t,{maxAutoRetries=0}={}){
+ const prevKey=process.env.apikey_elevenlabs,prevVoice=process.env.voiceId;
+ process.env.apikey_elevenlabs='test-key';process.env.voiceId='test-voice';
+ t.after(()=>{
+  if(prevKey===undefined)delete process.env.apikey_elevenlabs;else process.env.apikey_elevenlabs=prevKey;
+  if(prevVoice===undefined)delete process.env.voiceId;else process.env.voiceId=prevVoice;
+ });
  const root=mkdtempSync(path.join(os.tmpdir(),'video-studio-test-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  let now=Date.parse('2026-11-03T03:00:00Z');const children=[];
  const launch=()=>{const child=new EventEmitter();child.pid=process.pid;child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.kill=()=>queueMicrotask(()=>child.emit('close',1,'SIGTERM'));children.push(child);return child;};
