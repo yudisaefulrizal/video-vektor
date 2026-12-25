@@ -5,16 +5,18 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {paths} from './lib/pipeline.mjs';
+import {resolveGlRenderer} from './lib/media.mjs';
 
 async function main(){
 const outputDir=process.env.PIPELINE_STAGE??paths().reports;
 const boards=path.join(process.env.TMPDIR??'out','boards');
 mkdirSync(boards,{recursive:true});
+const gl=resolveGlRenderer().gl as 'angle'|'swangle'|'egl'|'vulkan'|'swiftshader';
 const serveUrl=await bundle({entryPoint:path.resolve('styles/animasi-sederhana/contoh/index.ts')});
-const browser=await openBrowser('chrome',{browserExecutable:'/usr/bin/google-chrome',chromiumOptions:{gl:'swangle'}});
+const browser=await openBrowser('chrome',{browserExecutable:'/usr/bin/google-chrome',chromiumOptions:{gl}});
 try{
  const composition=await selectComposition({serveUrl,id:'CeritaKucing',puppeteerInstance:browser});
- const capture=async(frame:number,output:string)=>renderStill({composition,serveUrl,output,frame,puppeteerInstance:browser,imageFormat:'png',chromiumOptions:{gl:'swangle'},scale:.5});
+ const capture=async(frame:number,output:string)=>renderStill({composition,serveUrl,output,frame,puppeteerInstance:browser,imageFormat:'png',chromiumOptions:{gl},scale:.5});
  for(const [i,shot] of shots.entries()){
   await capture(shot.from+Math.floor(shot.duration*.5),path.join(boards,`shot-${String(i+1).padStart(2,'0')}.png`));
   console.log(`Shot ${i+1}: ${shot.id}`);

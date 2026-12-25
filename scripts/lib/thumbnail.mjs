@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {ROOT,command,fingerprint} from './pipeline.mjs';
+import {resolveGlRenderer,runWithGlFallback} from './media.mjs';
 
 export const ENTRY='production-entry.tsx';
 export const hasThumbnail=source=>existsSync(path.join(source,'Thumbnail.tsx'));
@@ -31,7 +32,13 @@ export function pictureEntry(source){
 }
 export async function renderThumbnail({source,output,publicDir,env,signal}){
  if(!hasThumbnail(source))throw new Error('Thumbnail.tsx belum dibuat di folder kode proyek. Lanjutkan proses agar agen membuatnya.');
- await command(process.execPath,[path.join(ROOT,'node_modules/@remotion/cli/remotion-cli.js'),'still',pictureEntry(source),'ProjectThumbnail',output,'--image-format=png',`--public-dir=${publicDir}`,`--gl=${process.env.REMOTION_GL??'angle'}`,'--log=error'],{env,signal});
+ const glInfo=resolveGlRenderer(env?.REMOTION_GL??process.env.REMOTION_GL);
+ await runWithGlFallback({
+  glInfo,
+  signal,
+  onFallback:(from,to)=>console.warn(`Thumbnail GL "${from}" gagal; fallback ke "${to}" (CPU).`),
+  run:gl=>command(process.execPath,[path.join(ROOT,'node_modules/@remotion/cli/remotion-cli.js'),'still',pictureEntry(source),'ProjectThumbnail',output,'--image-format=png',`--public-dir=${publicDir}`,`--gl=${gl}`,'--log=error'],{env,signal}),
+ });
 }
 export function visualFingerprint(p,root=ROOT){
  return fingerprint([path.relative(root,p.source),'remotion.config.ts','package-lock.json',path.relative(root,path.join(p.publicDir,'fonts'))],root);

@@ -5,10 +5,12 @@ import {shots} from './edit';
 import {StoryShot} from './Story';
 import './style.css';
 
+const FontFaces:React.FC=React.memo(()=><style>{`@font-face {font-family: Lato; src: url("${staticFile('fonts/Lato-Regular.ttf')}"); font-weight: 400;} @font-face {font-family: Lato; src: url("${staticFile('fonts/Lato-Heavy.ttf')}"); font-weight: 900;}`}</style>);
+
 export const VisualFilm:React.FC=()=>{
  const f=useCurrentFrame();
  return <AbsoluteFill style={{fontFamily:'Lato',backgroundColor:'#202D4D'}}>
-  <style>{`@font-face {font-family: Lato; src: url("${staticFile('fonts/Lato-Regular.ttf')}"); font-weight: 400;} @font-face {font-family: Lato; src: url("${staticFile('fonts/Lato-Heavy.ttf')}"); font-weight: 900;}`}</style>
+  <FontFaces/>
   {shots.map(shot=><Sequence key={shot.id} from={shot.from} durationInFrames={shot.duration} name={shot.action}><StoryShot shot={shot}/></Sequence>)}
   <AbsoluteFill style={{background:'linear-gradient(transparent 86%, #19273B40 100%)',pointerEvents:'none'}}/>
   <AbsoluteFill style={{background:'#202D4D',opacity:interpolate(f,[timeline.durationInFrames-12,timeline.durationInFrames-1],[0,1],{extrapolateLeft:'clamp',extrapolateRight:'clamp'}),pointerEvents:'none'}}/>

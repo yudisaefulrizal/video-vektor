@@ -1,7 +1,46 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {accessSync,constants,existsSync,readdirSync} from 'node:fs';
 import path from 'node:path';
 import {ROOT,command} from './pipeline.mjs';
+
+export function hasUsableGpu({
+ exists=existsSync,
+ access=accessSync,
+ readdir=readdirSync,
+ exec=execFileSync,
+ platform=process.platform,
+}={}){
+ if(platform==='linux'&&exists('/dev/dri')){
+  try{
+   const nodes=readdir('/dev/dri').filter(name=>/^renderD\d+$/.test(name));
+   for(const node of nodes){
+    try{access(path.join('/dev/dri',node),constants.R_OK|constants.W_OK);return true;}catch{}
+   }
+  }catch{}
+ }
+ try{exec('nvidia-smi',['-L'],{stdio:'ignore',timeout:1500});return true;}catch{}
+ return false;
+}
+
+export function resolveGlRenderer(value=process.env.REMOTION_GL,gpuDeps){
+ const raw=value===undefined||value===null?'':String(value).trim().toLowerCase();
+ if(!raw||raw==='auto'){
+  const gpu=hasUsableGpu(gpuDeps);
+  return {gl:gpu?'angle':'swangle',auto:true,fallback:gpu?'swangle':null};
+ }
+ return {gl:raw,auto:false,fallback:null};
+}
+
+export async function runWithGlFallback({glInfo,run,signal,onFallback}){
+ try{
+  return await run(glInfo.gl);
+ }catch(error){
+  if(signal?.aborted||!glInfo.fallback)throw error;
+  onFallback?.(glInfo.gl,glInfo.fallback,error);
+  return await run(glInfo.fallback);
+ }
+}
 
 export const RESOLUTIONS={
  '480p':{id:'480p',label:'480p',width:854,height:480,scale:854/1920},
@@ -42,6 +81,12 @@ export async function renderPicture({entry,composition,output,timeline,publicDir
   }
  }}:undefined;
  const concurrency=Number(env?.REMOTION_CONCURRENCY??process.env.REMOTION_CONCURRENCY);
- await command(process.execPath,[path.join(ROOT,'node_modules/@remotion/cli/remotion-cli.js'),'render',entry,composition,output,...(publicDir?[`--public-dir=${publicDir}`]:[]),...(spec.scale!==1?[`--scale=${spec.scale}`]:[]),`--gl=${process.env.REMOTION_GL??'angle'}`,...(Number.isInteger(concurrency)&&concurrency>0?[`--concurrency=${concurrency}`]:[]),'--muted',`--log=${onProgress?'info':'error'}`],{env,signal,log});
+ const glInfo=resolveGlRenderer(env?.REMOTION_GL??process.env.REMOTION_GL);
+ await runWithGlFallback({
+  glInfo,
+  signal,
+  onFallback:(from,to)=>console.warn(`GL renderer "${from}" gagal; fallback ke "${to}" (CPU).`),
+  run:gl=>command(process.execPath,[path.join(ROOT,'node_modules/@remotion/cli/remotion-cli.js'),'render',entry,composition,output,...(publicDir?[`--public-dir=${publicDir}`]:[]),...(spec.scale!==1?[`--scale=${spec.scale}`]:[]),`--gl=${gl}`,...(Number.isInteger(concurrency)&&concurrency>0?[`--concurrency=${concurrency}`]:[]),'--muted',`--log=${onProgress?'info':'error'}`],{env,signal,log}),
+ });
  verifyPicture(output,timeline,{width:spec.width,height:spec.height});onProgress?.(timeline.durationInFrames);
 }
