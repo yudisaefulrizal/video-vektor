@@ -1,9 +1,10 @@
-import path from 'node:path';
-import {ROOT,readJson,writeJson} from './pipeline.mjs';
+import {ROOT} from './pipeline.mjs';
 import {StudioError} from './studio-store.mjs';
+import {openStudioDb,studioDbPath,withTransaction} from './studio-db.mjs';
 
-const read=(file,fallback=null)=>{try{return readJson(file);}catch{return fallback;}};
 const TIME_RE=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const strOrNull=v=>(v===undefined||v===null)?null:String(v);
+const parseJsonArray=raw=>{try{const v=JSON.parse(raw);return Array.isArray(v)?v:[];}catch{return [];}};
 
 export const SLOT_LABELS=['Slot 1 (Pagi)','Slot 2 (Siang)','Slot 3 (Malam)'];
 export const DEFAULT_SLOTS=[
@@ -52,15 +53,58 @@ function slotsFromLegacyTimes(times){
 }
 
 export class YouTubeTargetStore{
- constructor({root=ROOT,now=Date.now}={}){
+ constructor({root=ROOT,db,now=Date.now}={}){
   this.root=root;
   this.now=now;
-  this.file=path.join(root,'.cache/video-pipeline/studio/youtube-targets.json');
-  const data=read(this.file,{});
-  this.targets=data&&typeof data==='object'&&!Array.isArray(data)?data:{};
+  this.file=studioDbPath(root);
+  this._ownsDb=!db;
+  this.db=db??openStudioDb(root);
+  this._upsertStmt=this.db.prepare(`
+   INSERT OR REPLACE INTO youtube_targets (
+    channel_id, enabled, daily_target, post_times_json, post_slots_json,
+    min_ready_stock, auto_produce, auto_publish, updated_at
+   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  this.targets={};
+  for(const row of this.db.prepare('SELECT * FROM youtube_targets').all()){
+   this.targets[row.channel_id]={
+    enabled:Boolean(row.enabled),
+    dailyTarget:row.daily_target,
+    postTimes:parseJsonArray(row.post_times_json),
+    postSlots:parseJsonArray(row.post_slots_json),
+    minReadyStock:row.min_ready_stock,
+    autoProduce:Boolean(row.auto_produce),
+    autoPublish:Boolean(row.auto_publish),
+    updatedAt:row.updated_at??null
+   };
+  }
+ }
+ _writeRow(channelId,record){
+  this._upsertStmt.run(
+   String(channelId),
+   record.enabled===false?0:1,
+   Number.isInteger(record.dailyTarget)?record.dailyTarget:1,
+   JSON.stringify(Array.isArray(record.postTimes)?record.postTimes:[]),
+   JSON.stringify(Array.isArray(record.postSlots)?record.postSlots:[]),
+   Number.isInteger(record.minReadyStock)?record.minReadyStock:3,
+   record.autoProduce?1:0,
+   record.autoPublish?1:0,
+   strOrNull(record.updatedAt)
+  );
  }
  save(){
-  writeJson(this.file,this.targets);
+  withTransaction(this.db,()=>{
+   const keep=new Set(Object.keys(this.targets));
+   const existing=this.db.prepare('SELECT channel_id FROM youtube_targets').all();
+   const del=this.db.prepare('DELETE FROM youtube_targets WHERE channel_id = ?');
+   for(const row of existing)if(!keep.has(row.channel_id))del.run(row.channel_id);
+   for(const [channelId,record] of Object.entries(this.targets)){
+    if(record&&typeof record==='object')this._writeRow(channelId,record);
+   }
+  });
+ }
+ closeDb(){
+  if(this._ownsDb&&this.db){try{this.db.close();}catch{}this.db=null;}
  }
  get(channelId){
   const saved=this.targets[channelId];
@@ -125,7 +169,7 @@ export class YouTubeTargetStore{
   if(!channelId||typeof channelId!=='string')throw new StudioError('Channel tidak valid.',400);
   const record=this.normalize(input);
   this.targets[channelId]=record;
-  this.save();
+  this._writeRow(channelId,record);
   return record;
  }
  computeNextPost(postTimes){

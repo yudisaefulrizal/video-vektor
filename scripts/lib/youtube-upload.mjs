@@ -1,13 +1,25 @@
 import {createReadStream,existsSync,lstatSync,readFileSync,statSync} from 'node:fs';
 import path from 'node:path';
-import {ROOT,readJson,writeJson} from './pipeline.mjs';
+import {ROOT} from './pipeline.mjs';
 import {StudioError} from './studio-store.mjs';
+import {openStudioDb,studioDbPath,withTransaction} from './studio-db.mjs';
 
 const UPLOAD_INIT_URL='https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
 const THUMBNAIL_URL='https://www.googleapis.com/upload/youtube/v3/thumbnails/set';
 const MAX_TITLE=100;
 const MAX_DESCRIPTION=5000;
-const read=(file,fallback=null)=>{try{return readJson(file);}catch{return fallback;}};
+const strOrNull=v=>(v===undefined||v===null)?null:String(v);
+const rowToUpload=row=>({
+ videoId:row.video_id,
+ url:row.url,
+ channelId:row.channel_id,
+ channelTitle:row.channel_title,
+ title:row.title,
+ privacyStatus:row.privacy_status,
+ thumbnailUploaded:Boolean(row.thumbnail_uploaded),
+ thumbnailError:row.thumbnail_error??null,
+ uploadedAt:row.uploaded_at
+});
 const parseError=async response=>{
  try{
   const data=await response.json();
@@ -16,26 +28,63 @@ const parseError=async response=>{
 };
 
 export class YouTubeUploader{
- constructor({root=ROOT,youtube,now=Date.now,fetchFn=globalThis.fetch}={}){
+ constructor({root=ROOT,db,youtube,now=Date.now,fetchFn=globalThis.fetch}={}){
   this.root=root;
   this.youtube=youtube;
   this.now=now;
   this.fetch=fetchFn;
-  this.file=path.join(root,'.cache/video-pipeline/studio/youtube-uploads.json');
-  const data=read(this.file,{});
-  this.uploads=data&&typeof data==='object'&&!Array.isArray(data)?data:{};
+  this.file=studioDbPath(root);
+  this._ownsDb=!db;
+  this.db=db??openStudioDb(root);
+  this._insertStmt=this.db.prepare(`
+   INSERT INTO youtube_uploads (
+    project_id, video_id, url, channel_id, channel_title, title,
+    privacy_status, thumbnail_uploaded, thumbnail_error, uploaded_at
+   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  this.uploads={};
+  for(const row of this.db.prepare('SELECT * FROM youtube_uploads ORDER BY id DESC').all()){
+   if(!this.uploads[row.project_id])this.uploads[row.project_id]=[];
+   this.uploads[row.project_id].push(rowToUpload(row));
+  }
   this.active=new Set();
  }
+ _insertRow(projectId,entry){
+  this._insertStmt.run(
+   String(projectId),
+   String(entry.videoId),
+   String(entry.url??''),
+   String(entry.channelId??''),
+   String(entry.channelTitle??''),
+   String(entry.title??''),
+   String(entry.privacyStatus??'public'),
+   entry.thumbnailUploaded?1:0,
+   strOrNull(entry.thumbnailError),
+   String(entry.uploadedAt??new Date(this.now()).toISOString())
+  );
+ }
  save(){
-  writeJson(this.file,this.uploads);
+  withTransaction(this.db,()=>{
+   this.db.exec('DELETE FROM youtube_uploads');
+   for(const [projectId,list] of Object.entries(this.uploads)){
+    if(!Array.isArray(list))continue;
+    for(let i=list.length-1;i>=0;i--){
+     const entry=list[i];
+     if(entry&&typeof entry==='object'&&entry.videoId)this._insertRow(projectId,entry);
+    }
+   }
+  });
+ }
+ closeDb(){
+  if(this._ownsDb&&this.db){try{this.db.close();}catch{}this.db=null;}
  }
  listForProject(projectId){
   return Array.isArray(this.uploads[projectId])?this.uploads[projectId]:[];
  }
  recordUpload(projectId,entry){
   const list=this.listForProject(projectId);
+  this._insertRow(projectId,entry);
   this.uploads[projectId]=[entry,...list];
-  this.save();
   return entry;
  }
  resolveProjectFile(projectId,name){

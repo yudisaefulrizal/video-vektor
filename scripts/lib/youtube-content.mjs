@@ -1,14 +1,30 @@
 import {randomUUID} from 'node:crypto';
-import path from 'node:path';
-import {ROOT,readJson,writeJson} from './pipeline.mjs';
+import {ROOT} from './pipeline.mjs';
 import {StudioError} from './studio-store.mjs';
+import {openStudioDb,studioDbPath,withTransaction} from './studio-db.mjs';
 import {DEFAULT_AGENT,resolveAgent} from './agent-session.mjs';
 import {DEFAULT_SKILL,resolveSkill} from './skills.mjs';
 import {DEFAULT_STYLE,resolveStyle} from './styles.mjs';
 import {DEFAULT_RESOLUTION,resolveResolution} from './media.mjs';
 import {pilihSuara} from './elevenlabs.mjs';
 
-const read=(file,fallback=null)=>{try{return readJson(file);}catch{return fallback;}};
+const strOrNull=v=>(v===undefined||v===null)?null:String(v);
+const rowToItem=row=>({
+ id:row.id,
+ channelId:row.channel_id,
+ title:row.title,
+ notes:row.notes??'',
+ agent:row.agent,
+ skill:row.skill,
+ style:row.style,
+ audio:row.audio,
+ resolution:row.resolution,
+ timeoutSeconds:row.timeout_seconds??0,
+ projectId:row.project_id??null,
+ jobId:row.job_id??null,
+ createdAt:row.created_at,
+ updatedAt:row.updated_at
+});
 const PRODUCTION_LABELS={
  draft:'Belum dibuat',
  queued:'Menunggu',
@@ -23,15 +39,52 @@ const PRODUCTION_LABELS={
 };
 
 export class YouTubeContentStore{
- constructor({root=ROOT,now=Date.now}={}){
+ constructor({root=ROOT,db,now=Date.now}={}){
   this.root=root;
   this.now=now;
-  this.file=path.join(root,'.cache/video-pipeline/studio/youtube-content.json');
-  const data=read(this.file,[]);
-  this.items=Array.isArray(data)?data:[];
+  this.file=studioDbPath(root);
+  this._ownsDb=!db;
+  this.db=db??openStudioDb(root);
+  this._upsertStmt=this.db.prepare(`
+   INSERT OR REPLACE INTO youtube_content (
+    id, sort_order, channel_id, title, notes, agent, skill, style,
+    audio, resolution, timeout_seconds, project_id, job_id, created_at, updated_at
+   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  this._updateLinkStmt=this.db.prepare('UPDATE youtube_content SET job_id = ?, project_id = ?, updated_at = ? WHERE id = ?');
+  this._deleteStmt=this.db.prepare('DELETE FROM youtube_content WHERE id = ?');
+  this._minOrderStmt=this.db.prepare('SELECT MIN(sort_order) AS min_order FROM youtube_content');
+  this.items=this.db.prepare('SELECT * FROM youtube_content ORDER BY sort_order ASC').all().map(rowToItem);
+ }
+ _writeRow(item,order){
+  this._upsertStmt.run(
+   String(item.id),
+   order,
+   String(item.channelId??''),
+   String(item.title??''),
+   String(item.notes??''),
+   String(item.agent??''),
+   String(item.skill??''),
+   String(item.style??''),
+   String(item.audio??''),
+   String(item.resolution??''),
+   Number.isFinite(Number(item.timeoutSeconds??0))?Number(item.timeoutSeconds??0):0,
+   strOrNull(item.projectId),
+   strOrNull(item.jobId),
+   String(item.createdAt??new Date(this.now()).toISOString()),
+   String(item.updatedAt??item.createdAt??new Date(this.now()).toISOString())
+  );
  }
  save(){
-  writeJson(this.file,this.items);
+  withTransaction(this.db,()=>{
+   const keep=new Set(this.items.map(item=>String(item.id)));
+   const existing=this.db.prepare('SELECT id FROM youtube_content').all();
+   for(const row of existing)if(!keep.has(row.id))this._deleteStmt.run(row.id);
+   this.items.forEach((item,order)=>this._writeRow(item,order));
+  });
+ }
+ closeDb(){
+  if(this._ownsDb&&this.db){try{this.db.close();}catch{}this.db=null;}
  }
  find(id){
   const item=this.items.find(x=>x.id===id);
@@ -66,8 +119,9 @@ export class YouTubeContentStore{
    createdAt:isoNow,
    updatedAt:isoNow
   };
+  const minOrder=this._minOrderStmt.get()?.min_order??0;
+  this._writeRow(item,minOrder-1);
   this.items.unshift(item);
-  this.save();
   return item;
  }
  bulkCreate(channelId,entries,defaults={}){
@@ -116,8 +170,12 @@ export class YouTubeContentStore{
    existingTitles.add(key);
   }
   if(added.length){
+   withTransaction(this.db,()=>{
+    const minOrder=this._minOrderStmt.get()?.min_order??0;
+    const base=minOrder-added.length;
+    added.forEach((item,i)=>this._writeRow(item,base+i));
+   });
    this.items=[...added,...this.items];
-   this.save();
   }
   return {added,skipped};
  }
@@ -126,24 +184,28 @@ export class YouTubeContentStore{
   item.jobId=job.id;
   item.projectId=job.projectId;
   item.updatedAt=new Date(this.now()).toISOString();
-  this.save();
+  this._updateLinkStmt.run(strOrNull(item.jobId),strOrNull(item.projectId),item.updatedAt,item.id);
   return item;
  }
  remove(id){
   const index=this.items.findIndex(x=>x.id===id);
   if(index<0)throw new StudioError('Konten tidak ditemukan.',404);
   const [removed]=this.items.splice(index,1);
-  this.save();
+  this._deleteStmt.run(removed.id);
   return removed;
  }
- enrich(item,{store,uploader}={}){
+ enrich(item,{store,uploader,resultsById,jobs}={}){
   let productionStatus='draft';
   let result=null;
   if(store){
-   const jobs=store.jobs??[];
-   const results=store.results?.()??[];
-   result=item.projectId?results.find(r=>r.id===item.projectId):null;
-   const relatedJobs=jobs.filter(j=>(item.jobId&&j.id===item.jobId)||(item.projectId&&j.projectId===item.projectId));
+   const jobList=jobs??store.jobs??[];
+   if(resultsById){
+    result=item.projectId?resultsById.get(item.projectId)??null:null;
+   }else{
+    const results=store.results?.()??[];
+    result=item.projectId?results.find(r=>r.id===item.projectId)??null:null;
+   }
+   const relatedJobs=jobList.filter(j=>(item.jobId&&j.id===item.jobId)||(item.projectId&&j.projectId===item.projectId));
    const latestJob=relatedJobs.sort((a,b)=>String(b.createdAt??'').localeCompare(String(a.createdAt??'')))[0];
    if(result)productionStatus='completed';
    else if(latestJob)productionStatus=latestJob.state;
@@ -173,8 +235,11 @@ export class YouTubeContentStore{
   };
  }
  listForChannel(channelId,{store,uploader}={}){
-  return this.items
-   .filter(x=>x.channelId===channelId)
-   .map(x=>this.enrich(x,{store,uploader}));
+  const filtered=this.items.filter(x=>x.channelId===channelId);
+  if(!store||!filtered.length)return filtered.map(x=>this.enrich(x,{store,uploader}));
+  const results=store.results?.()??[];
+  const resultsById=new Map(results.map(r=>[r.id,r]));
+  const jobs=store.jobs??[];
+  return filtered.map(x=>this.enrich(x,{store,uploader,resultsById,jobs}));
  }
 }

@@ -1,9 +1,18 @@
-import path from 'node:path';
-import {ROOT,readJson,writeJson} from './pipeline.mjs';
+import {ROOT} from './pipeline.mjs';
+import {openStudioDb,studioDbPath,withTransaction} from './studio-db.mjs';
 
 const SLOT_WINDOW_MINUTES=5;
 const MAX_LOGS=200;
-const read=(file,fallback=null)=>{try{return readJson(file);}catch{return fallback;}};
+const strOrNull=v=>(v===undefined||v===null)?null:String(v);
+const rowToLog=row=>({
+ at:row.at,
+ level:row.level,
+ category:row.category,
+ channelId:row.channel_id??null,
+ channelTitle:row.channel_title??null,
+ message:row.message,
+ url:row.url??null
+});
 
 function wibParts(ms){
  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{
@@ -64,7 +73,7 @@ export function evaluateAutomation({account,target,stats}){
 }
 
 export class YouTubeAutomation{
- constructor({root=ROOT,store,youtube,uploader,content,targets,now=Date.now,onChange=()=>{}}={}){
+ constructor({root=ROOT,db,store,youtube,uploader,content,targets,now=Date.now,onChange=()=>{}}={}){
   this.root=root;
   this.store=store;
   this.youtube=youtube;
@@ -73,17 +82,54 @@ export class YouTubeAutomation{
   this.targets=targets;
   this.now=now;
   this.onChange=onChange;
-  this.file=path.join(root,'.cache/video-pipeline/studio/youtube-automation.json');
-  const saved=read(this.file,{});
-  this.state=saved&&typeof saved==='object'&&!Array.isArray(saved)?saved:{lastSlots:{},logs:[],lastStates:{}};
-  if(!this.state.lastSlots||typeof this.state.lastSlots!=='object')this.state.lastSlots={};
-  if(!Array.isArray(this.state.logs))this.state.logs=[];
-  if(!this.state.lastStates||typeof this.state.lastStates!=='object')this.state.lastStates={};
+  this.file=studioDbPath(root);
+  this._ownsDb=!db;
+  this.db=db??openStudioDb(root);
+  this._upsertStateStmt=this.db.prepare(`
+   INSERT OR REPLACE INTO youtube_automation_state (
+    channel_id, last_slot, schedule_state, produce_state
+   ) VALUES (?, ?, ?, ?)
+  `);
+  this._insertLogStmt=this.db.prepare(`
+   INSERT INTO youtube_automation_logs (
+    at, level, category, channel_id, channel_title, message, url
+   ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  this._pruneLogsStmt=this.db.prepare(`
+   DELETE FROM youtube_automation_logs
+   WHERE id NOT IN (SELECT id FROM youtube_automation_logs ORDER BY id DESC LIMIT ?)
+  `);
+  const lastSlots={},lastStates={};
+  for(const row of this.db.prepare('SELECT * FROM youtube_automation_state').all()){
+   if(row.last_slot!==null)lastSlots[row.channel_id]=row.last_slot;
+   if(row.schedule_state!==null||row.produce_state!==null){
+    lastStates[row.channel_id]={scheduleState:row.schedule_state??undefined,produceState:row.produce_state??undefined};
+   }
+  }
+  const logs=this.db.prepare('SELECT * FROM youtube_automation_logs ORDER BY id DESC LIMIT ?').all(MAX_LOGS).map(rowToLog);
+  this.state={lastSlots,logs,lastStates};
   this.timer=null;
   this.running=false;
  }
  save(){
-  writeJson(this.file,this.state);
+  const channelIds=new Set([
+   ...Object.keys(this.state.lastSlots??{}),
+   ...Object.keys(this.state.lastStates??{})
+  ]);
+  withTransaction(this.db,()=>{
+   for(const channelId of channelIds){
+    const st=this.state.lastStates?.[channelId]??{};
+    this._upsertStateStmt.run(
+     String(channelId),
+     strOrNull(this.state.lastSlots?.[channelId]),
+     strOrNull(st.scheduleState),
+     strOrNull(st.produceState)
+    );
+   }
+  });
+ }
+ closeDb(){
+  if(this._ownsDb&&this.db){try{this.db.close();}catch{}this.db=null;}
  }
  addLog({level='info',category='sistem',channelId=null,channelTitle=null,message,url=null}={}){
   const entry={
@@ -95,9 +141,20 @@ export class YouTubeAutomation{
    message:String(message??''),
    url:url??null
   };
+  withTransaction(this.db,()=>{
+   this._insertLogStmt.run(
+    entry.at,
+    entry.level,
+    entry.category,
+    strOrNull(entry.channelId),
+    strOrNull(entry.channelTitle),
+    entry.message,
+    strOrNull(entry.url)
+   );
+   this._pruneLogsStmt.run(MAX_LOGS);
+  });
   this.state.logs.unshift(entry);
   if(this.state.logs.length>MAX_LOGS)this.state.logs.length=MAX_LOGS;
-  this.save();
   return entry;
  }
  logStateTransition(channelId,channelTitle,auto){
@@ -153,6 +210,7 @@ export class YouTubeAutomation{
   try{
    const {dateKey,minutes}=wibParts(this.now());
    const accounts=this.youtube.accounts??[];
+   let cachedResults=null;
    for(const raw of accounts){
     const channelId=raw.id;
     const account=this.youtube.publicAccount({...raw});
@@ -209,7 +267,8 @@ export class YouTubeAutomation{
 
      const readyItem=stats.readyItems[0];
      if(!readyItem?.projectId)continue;
-     const result=(this.store.results?.()??[]).find(r=>r.id===readyItem.projectId);
+     if(!cachedResults)cachedResults=this.store.results?.()??[];
+     const result=cachedResults.find(r=>r.id===readyItem.projectId);
      if(!result)continue;
 
      try{

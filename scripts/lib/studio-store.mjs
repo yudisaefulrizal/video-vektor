@@ -12,6 +12,38 @@ import {pilihSuara,pengaturan} from './elevenlabs.mjs';
 import {DEFAULT_STYLE,listStyles,resolveStyle} from './styles.mjs';
 import {DEFAULT_RESOLUTION,RESOLUTIONS,resolveResolution} from './media.mjs';
 import {pruneProjectAssets} from './prune-assets.mjs';
+import {openStudioDb,studioDbPath,withTransaction} from './studio-db.mjs';
+
+const strOrNull=v=>(v===undefined||v===null)?null:String(v);
+const intOrNull=v=>(v===undefined||v===null||!Number.isFinite(Number(v)))?null:Math.trunc(Number(v));
+const numOrZero=v=>{const n=Number(v??0);return Number.isFinite(n)?n:0;};
+const rowToJob=row=>{
+ const job={
+  id:row.id,
+  ...(row.kind!==null?{kind:row.kind}:{}),
+  title:row.title,
+  ...(row.theme!==null?{theme:row.theme}:{}),
+  projectId:row.project_id,
+  notes:row.notes??'',
+  timeoutSeconds:row.timeout_seconds??0,
+  ...(row.agent!==null?{agent:row.agent}:{}),
+  ...(row.audio!==null?{audio:row.audio}:{}),
+  ...(row.resolution!==null?{resolution:row.resolution}:{}),
+  ...(row.style!==null?{style:row.style}:{}),
+  ...(row.skill!==null?{skill:row.skill}:{}),
+  scheduledAt:row.scheduled_at??null,
+  state:row.state,
+  createdAt:row.created_at,
+  startedAt:row.started_at??null,
+  finishedAt:row.finished_at??null,
+  pid:row.pid??null,
+  error:row.error??null,
+  ...(row.stop_requested?{stopRequested:true}:{}),
+  autoRetries:row.auto_retries??0
+ };
+ return job;
+};
+const mtimeOf=file=>{try{return statSync(file).mtimeMs;}catch{return -1;}};
 
 export const STEPS=['Folder proyek','Pra-produksi','Narasi','Visual & animasi','Thumbnail','Render video','Gabungkan audio','Simpan & bersihkan'];
 const isActive=job=>['running','stopping'].includes(job.state);
@@ -21,14 +53,71 @@ export const isAlive=pid=>{if(!Number.isInteger(pid)||pid<=0)return false;try{pr
 export class StudioError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 
 export class StudioStore{
- constructor({root=ROOT,now=Date.now,launch,maxAutoRetries=1}={}){
+ constructor({root=ROOT,db,now=Date.now,launch,maxAutoRetries=1}={}){
   this.root=root;this.now=now;this.maxAutoRetries=maxAutoRetries;this.base=path.join(root,'.cache/video-pipeline');
-  this.file=path.join(this.base,'studio/jobs.json');
-  this.jobs=read(this.file,[]);if(!Array.isArray(this.jobs))throw new Error('Data antrean studio tidak valid.');
+  this.file=studioDbPath(root);
+  this._ownsDb=!db;
+  this.db=db??openStudioDb(root);
+  this._upsertJobStmt=this.db.prepare(`
+   INSERT OR REPLACE INTO jobs (
+    id, seq, kind, title, theme, project_id, notes, timeout_seconds,
+    agent, audio, resolution, style, skill, scheduled_at, state,
+    created_at, started_at, finished_at, pid, error, stop_requested, auto_retries
+   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  this._deleteProjectJobsStmt=this.db.prepare('DELETE FROM jobs WHERE project_id = ?');
+  this.jobs=this.db.prepare('SELECT * FROM jobs ORDER BY seq ASC').all().map(rowToJob);
+  this._resultsCache=new Map();
   this.launch=launch??(job=>spawn(process.execPath,[...(job.kind==='upgrade'?[path.join(ROOT,'scripts/upgrade-audio.mjs'),'--project',job.projectId]:[path.join(ROOT,'scripts/video.mjs'),'--title',job.title,'--id',job.projectId,'--timeout',String(job.timeoutSeconds??0),...(job.agent?['--agent',job.agent]:[]),...(job.style?['--style',job.style]:[]),...(job.skill?['--skill',job.skill]:[]),...(job.audio?['--audio',job.audio]:[]),...(job.resolution?['--resolution',job.resolution]:[]),...(job.notes?['--notes',job.notes]:[])])],{cwd:root,env:{...process.env,PIPELINE_JOB_ID:job.id},stdio:['ignore','pipe','pipe'],detached:false}));
   this.closing=false;this.child=null;this.deleting=new Set();
  }
- save(){writeJson(this.file,this.jobs);}
+ _writeJobRow(job,seq){
+  this._upsertJobStmt.run(
+   String(job.id),
+   seq,
+   strOrNull(job.kind),
+   String(job.title??''),
+   strOrNull(job.theme),
+   String(job.projectId??''),
+   String(job.notes??''),
+   numOrZero(job.timeoutSeconds),
+   strOrNull(job.agent),
+   strOrNull(job.audio),
+   strOrNull(job.resolution),
+   strOrNull(job.style),
+   strOrNull(job.skill),
+   strOrNull(job.scheduledAt),
+   String(job.state??'queued'),
+   String(job.createdAt??new Date(this.now()).toISOString()),
+   strOrNull(job.startedAt),
+   strOrNull(job.finishedAt),
+   intOrNull(job.pid),
+   strOrNull(job.error),
+   job.stopRequested?1:0,
+   intOrNull(job.autoRetries)??0
+  );
+ }
+ saveJob(job){
+  const seq=this.jobs.indexOf(job);
+  if(seq<0){this.save();return;}
+  this._writeJobRow(job,seq);
+ }
+ deleteProjectJobs(projectId){
+  this._deleteProjectJobsStmt.run(projectId);
+ }
+ save(){
+  withTransaction(this.db,()=>{
+   const keep=new Set(this.jobs.map(job=>String(job.id)));
+   const existing=this.db.prepare('SELECT id FROM jobs').all();
+   const del=this.db.prepare('DELETE FROM jobs WHERE id = ?');
+   for(const row of existing)if(!keep.has(row.id))del.run(row.id);
+   this.jobs.forEach((job,seq)=>this._writeJobRow(job,seq));
+  });
+ }
+ invalidateResults(projectId){
+  if(projectId)this._resultsCache.delete(projectId);
+  else this._resultsCache.clear();
+ }
  progress(projectId){return read(path.join(this.base,'projects',projectId,'status.json'));}
  locked(){const lock=read(path.join(this.base,'pipeline.lock'));return lock&&isAlive(lock.pid)?lock:null;}
  validateTitle(value,choice){
@@ -141,7 +230,7 @@ export class StudioStore{
    targets.forEach(check);
    for(const target of targets)rmSync(target,{recursive:true,force:true});
    const last=path.join(this.base,'last-project.json');if(read(last)?.id===projectId)rmSync(last,{force:true});
-   this.jobs=this.jobs.filter(job=>job.projectId!==projectId);this.save();
+   this.jobs=this.jobs.filter(job=>job.projectId!==projectId);this.deleteProjectJobs(projectId);this.invalidateResults(projectId);
    return {projectId};
   }finally{try{release();}finally{this.deleting.delete(projectId);}}
  }
@@ -159,32 +248,55 @@ export class StudioStore{
    if(move?.from&&move.to){
     let changed=false;
     for(const job of this.jobs)if(job.projectId===move.from){Object.assign(job,{projectId:move.to,theme:job.theme??job.title,title:move.title??job.title});changed=true;}
-    if(changed)this.save();
+    if(changed){this.save();this.invalidateResults(move.from);this.invalidateResults(move.to);}
    }
    rmSync(file,{force:true});
   }
  }
  results(){
-  const dir=path.join(this.root,'hasil');if(!existsSync(dir))return [];
-  return readdirSync(dir,{withFileTypes:true}).filter(e=>e.isDirectory()&&/^[a-z0-9][a-z0-9-]{0,71}$/.test(e.name)).flatMap(e=>{
+  const dir=path.join(this.root,'hasil');if(!existsSync(dir)){this._resultsCache.clear();return [];}
+  const seen=new Set();
+  const list=readdirSync(dir,{withFileTypes:true}).filter(e=>e.isDirectory()&&/^[a-z0-9][a-z0-9-]{0,71}$/.test(e.name)).flatMap(e=>{
    const folder=path.join(dir,e.name),video=path.join(folder,'video.mp4');
    if(!existsSync(video)||lstatSync(video).isSymbolicLink())return [];
-   const cache=path.join(this.base,'projects',e.name),meta=read(path.join(cache,'project.json'));
-   const receipt=read(path.join(cache,'build-manifest.json'))??(e.name==='kucing-tidak-berguna'?read(path.join(this.base,'build-manifest.json')):null);
-   const timeline=read(path.join(cache,'timeline.json'));
-   const title=meta?.title??receipt?.title??e.name.replace(/-/g,' ');
-   const pre=read(path.join(folder,'pra-produksi.json'));
-   const files=DOWNLOAD_FILES.filter(name=>existsSync(path.join(folder,name))&&!lstatSync(path.join(folder,name)).isSymbolicLink());
-   let kredit='';
+   seen.add(e.name);
+   const videoStat=statSync(video);
+   const cache=path.join(this.base,'projects',e.name);
+   const metaFile=path.join(cache,'project.json');
+   const receiptFile=path.join(cache,'build-manifest.json');
+   const legacyReceiptFile=e.name==='kucing-tidak-berguna'?path.join(this.base,'build-manifest.json'):null;
+   const timelineFile=path.join(cache,'timeline.json');
+   const preFile=path.join(folder,'pra-produksi.json');
    const laporan=path.join(folder,'laporan-aset.txt');
+   const poster=existsSync(path.join(cache,'reports/poster.png'))||e.name==='kucing-tidak-berguna'&&existsSync(path.join(this.base,'reports/poster.png'));
+   const files=DOWNLOAD_FILES.filter(name=>existsSync(path.join(folder,name))&&!lstatSync(path.join(folder,name)).isSymbolicLink());
+   const upgradeFiles=existsSync(path.join(folder,'source/index.ts'))&&existsSync(path.join(folder,'source/timeline.json'))&&existsSync(path.join(cache,'naskah.json'));
+   const sig=[
+    videoStat.mtimeMs,videoStat.size,
+    mtimeOf(metaFile),mtimeOf(receiptFile),legacyReceiptFile?mtimeOf(legacyReceiptFile):-1,
+    mtimeOf(timelineFile),mtimeOf(preFile),mtimeOf(laporan),
+    poster?1:0,upgradeFiles?1:0,files.join(',')
+   ].join('|');
+   const cached=this._resultsCache.get(e.name);
+   if(cached&&cached.sig===sig)return [cached.entry];
+
+   const meta=read(metaFile);
+   const receipt=read(receiptFile)??(legacyReceiptFile?read(legacyReceiptFile):null);
+   const timeline=read(timelineFile);
+   const title=meta?.title??receipt?.title??e.name.replace(/-/g,' ');
+   const pre=read(preFile);
+   let kredit='';
    if(files.includes('laporan-aset.txt')){
     try{const text=readFileSync(laporan,'utf8'),pos=text.indexOf('\nKREDIT\n');if(pos!==-1)kredit=text.slice(pos+8).trim();}catch{}
    }
    const caption=kredit?`${title}\n\nKredit aset:\n${kredit}`:title;
-   const poster=existsSync(path.join(cache,'reports/poster.png'))||e.name==='kucing-tidak-berguna'&&existsSync(path.join(this.base,'reports/poster.png'));
-   return [{id:e.name,title,caption,promptThumbnail:typeof pre?.prompt_thumbnail==='string'?pre.prompt_thumbnail:null,updatedAt:new Date(statSync(video).mtimeMs).toISOString(),duration:timeline?timeline.durationInFrames/timeline.fps:null,size:statSync(video).size,files,poster,audio:meta?.audio??null,resolution:meta?.resolution??receipt?.resolution??DEFAULT_RESOLUTION,
-    upgrade:Boolean(meta&&timeline&&files.includes('pra-produksi.json')&&[path.join(folder,'source/index.ts'),path.join(folder,'source/timeline.json'),path.join(cache,'naskah.json')].every(existsSync))?{characters:(timeline.scenes??[]).reduce((n,s)=>n+String(s.audio_text??'').length,0)}:null}];
+   const entry={id:e.name,title,caption,promptThumbnail:typeof pre?.prompt_thumbnail==='string'?pre.prompt_thumbnail:null,updatedAt:new Date(videoStat.mtimeMs).toISOString(),duration:timeline?timeline.durationInFrames/timeline.fps:null,size:videoStat.size,files,poster,audio:meta?.audio??null,resolution:meta?.resolution??receipt?.resolution??DEFAULT_RESOLUTION,
+    upgrade:Boolean(meta&&timeline&&files.includes('pra-produksi.json')&&upgradeFiles)?{characters:(timeline.scenes??[]).reduce((n,s)=>n+String(s.audio_text??'').length,0)}:null};
+   this._resultsCache.set(e.name,{sig,entry});
+   return [entry];
   }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+  for(const key of this._resultsCache.keys())if(!seen.has(key))this._resultsCache.delete(key);
+  return list;
  }
  external(){
   const lock=this.locked();if(!lock||lock.pid===process.pid)return null;
@@ -243,16 +355,21 @@ export class StudioStore{
    Object.assign(job,{state:'queued',scheduledAt:null,startedAt:null,finishedAt:null,pid:null,stopRequested:false,autoRetries:(job.autoRetries??0)+1});
   }
   if(job.state==='completed'&&job.projectId){
+   this.invalidateResults(job.projectId);
    try{
     const cleaned=pruneProjectAssets(this.root,job.projectId);
     if(cleaned.removed.length)console.log(`Bersihkan aset ${job.projectId}: hemat ${(cleaned.bytes/1048576).toFixed(1)} MB (${cleaned.removed.length} item).`);
    }catch(error){console.error(`Gagal membersihkan aset ${job.projectId}:`,error.message);}
   }
-  this.save();
+  this.saveJob(job);
+ }
+ closeDb(){
+  if(this._ownsDb&&this.db){try{this.db.close();}catch{}this.db=null;}
  }
  async close(){
   this.closing=true;clearInterval(this.timer);
   const running=this.jobs.find(isActive);
   if(running){const child=this.child;const done=child?new Promise(resolve=>child.once('close',resolve)):null;this.stop(running.id);if(done)await done;}
+  this.closeDb();
  }
 }

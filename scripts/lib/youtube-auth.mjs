@@ -1,8 +1,27 @@
 import {randomBytes} from 'node:crypto';
-import {chmodSync,existsSync} from 'node:fs';
-import path from 'node:path';
-import {ROOT,readJson,writeJson} from './pipeline.mjs';
+import {ROOT} from './pipeline.mjs';
 import {StudioError} from './studio-store.mjs';
+import {openStudioDb,studioDbPath,withTransaction} from './studio-db.mjs';
+
+const strOrNull=v=>(v===undefined||v===null)?null:String(v);
+const rowToAccount=row=>({
+ id:row.id,
+ title:row.title,
+ handle:row.handle??null,
+ email:row.email??null,
+ avatar:row.avatar??null,
+ subscriberCount:row.subscriber_count??null,
+ videoCount:row.video_count??null,
+ accessToken:row.access_token??null,
+ refreshToken:row.refresh_token??null,
+ scope:row.scope??null,
+ tokenType:row.token_type??null,
+ expiresAt:row.expires_at??null,
+ connectedAt:row.connected_at??null,
+ disconnectedAt:row.disconnected_at??null,
+ updatedAt:row.updated_at??null,
+ lastError:row.last_error??null
+});
 
 export const YOUTUBE_SCOPES=[
  'https://www.googleapis.com/auth/youtube.upload',
@@ -15,7 +34,6 @@ const CHANNELS_URL='https://www.googleapis.com/youtube/v3/channels?part=snippet,
 const USERINFO_URL='https://www.googleapis.com/oauth2/v2/userinfo';
 const REVOKE_URL='https://oauth2.googleapis.com/revoke';
 const STATE_TTL_MS=10*60e3;
-const read=(file,fallback=null)=>{try{return readJson(file);}catch{return fallback;}};
 const parseError=async response=>{
  try{
   const data=await response.json();
@@ -31,19 +49,54 @@ export function readYouTubeConfig(env=process.env){
 }
 
 export class YouTubeAccountStore{
- constructor({root=ROOT,now=Date.now,fetchFn=globalThis.fetch,config=()=>readYouTubeConfig()}={}){
+ constructor({root=ROOT,db,now=Date.now,fetchFn=globalThis.fetch,config=()=>readYouTubeConfig()}={}){
   this.root=root;
   this.now=now;
   this.fetch=fetchFn;
   this.getConfig=config;
-  this.file=path.join(root,'.cache/video-pipeline/studio/youtube-accounts.json');
+  this.file=studioDbPath(root);
+  this._ownsDb=!db;
+  this.db=db??openStudioDb(root);
+  this._upsertStmt=this.db.prepare(`
+   INSERT OR REPLACE INTO youtube_accounts (
+    id, title, handle, email, avatar, subscriber_count, video_count,
+    access_token, refresh_token, scope, token_type, expires_at,
+    connected_at, disconnected_at, updated_at, last_error
+   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
   this.pendingStates=new Map();
-  const data=read(this.file,[]);
-  this.accounts=Array.isArray(data)?data:[];
+  this.accounts=this.db.prepare('SELECT * FROM youtube_accounts').all().map(rowToAccount);
  }
  save(){
-  writeJson(this.file,this.accounts);
-  try{if(existsSync(this.file))chmodSync(this.file,0o600);}catch{}
+  withTransaction(this.db,()=>{
+   const keep=new Set(this.accounts.map(a=>String(a.id)));
+   const existing=this.db.prepare('SELECT id FROM youtube_accounts').all();
+   const del=this.db.prepare('DELETE FROM youtube_accounts WHERE id = ?');
+   for(const row of existing)if(!keep.has(row.id))del.run(row.id);
+   for(const acc of this.accounts){
+    this._upsertStmt.run(
+     String(acc.id),
+     String(acc.title??'Channel YouTube'),
+     strOrNull(acc.handle),
+     strOrNull(acc.email),
+     strOrNull(acc.avatar),
+     strOrNull(acc.subscriberCount),
+     strOrNull(acc.videoCount),
+     strOrNull(acc.accessToken),
+     strOrNull(acc.refreshToken),
+     strOrNull(acc.scope),
+     strOrNull(acc.tokenType),
+     strOrNull(acc.expiresAt),
+     strOrNull(acc.connectedAt),
+     strOrNull(acc.disconnectedAt),
+     strOrNull(acc.updatedAt),
+     strOrNull(acc.lastError)
+    );
+   }
+  });
+ }
+ closeDb(){
+  if(this._ownsDb&&this.db){try{this.db.close();}catch{}this.db=null;}
  }
  config(){
   const raw=this.getConfig()??{};

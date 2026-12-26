@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {ROOT,DOWNLOAD_FILES} from './lib/pipeline.mjs';
 import {loadEnvironment} from './lib/project.mjs';
 import {StudioStore,StudioError} from './lib/studio-store.mjs';
+import {openStudioDb} from './lib/studio-db.mjs';
 import {YouTubeAccountStore} from './lib/youtube-auth.mjs';
 import {YouTubeUploader} from './lib/youtube-upload.mjs';
 import {YouTubeContentStore} from './lib/youtube-content.mjs';
@@ -42,7 +43,15 @@ async function body(req,maxBytes=16384){
 const publicHostsFromEnv=()=>(process.env.STUDIO_PUBLIC_HOSTS??'vektor.nuscode.id').split(',').map(h=>h.trim().toLowerCase()).filter(Boolean);
 const SESSION_COOKIE='vv_session',SESSION_MS=12*3600e3,FAIL_LIMIT=5,FAIL_WINDOW_MS=10*60e3,LOCK_MS=15*60e3;
 const escapeRegex=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-export function createStudioServer({root=ROOT,store=new StudioStore({root}),youtube=new YouTubeAccountStore({root}),uploader=new YouTubeUploader({root,youtube}),content=new YouTubeContentStore({root}),targets=new YouTubeTargetStore({root}),startScheduler=true,publicHosts=publicHostsFromEnv(),entryPrefix=process.env.STUDIO_ENTRY_PREFIX??'nuscode',now=()=>new Date()}={}){
+export function createStudioServer({root=ROOT,db,store,youtube,uploader,content,targets,startScheduler=true,publicHosts=publicHostsFromEnv(),entryPrefix=process.env.STUDIO_ENTRY_PREFIX??'nuscode',now=()=>new Date()}={}){
+ const ownsDb=!db&&(!store||!youtube||!uploader||!content||!targets);
+ const sharedDb=db??(ownsDb?openStudioDb(root):undefined);
+ const studioStore=store??new StudioStore({root,db:sharedDb});
+ const youtubeStore=youtube??new YouTubeAccountStore({root,db:sharedDb});
+ const uploaderStore=uploader??new YouTubeUploader({root,db:sharedDb,youtube:youtubeStore});
+ const contentStore=content??new YouTubeContentStore({root,db:sharedDb});
+ const targetsStore=targets??new YouTubeTargetStore({root,db:sharedDb});
+ store=studioStore;youtube=youtubeStore;uploader=uploaderStore;content=contentStore;targets=targetsStore;
  const sockets=new WebSocketServer({noServer:true});let last='',timer;
  const isLocal=req=>/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test((req.headers.host??'').toLowerCase());
  const allowed=req=>{
@@ -77,7 +86,7 @@ export function createStudioServer({root=ROOT,store=new StudioStore({root}),yout
  const gated=req=>!isLocal(req)&&!sessionOf(req);
  const json=(res,value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value));};
  const broadcast=()=>{try{const state=JSON.stringify(store.snapshot());if(state!==last){last=state;for(const client of sockets.clients)if(client.readyState===WebSocket.OPEN)client.send(`{"type":"state","data":${state}}`);}}catch(error){console.error('Status studio:',error.message);}};
- const automation=new YouTubeAutomation({root,store,youtube,uploader,content,targets,now:()=>now().getTime(),onChange:broadcast});
+ const automation=new YouTubeAutomation({root,db:sharedDb,store,youtube,uploader,content,targets,now:()=>now().getTime(),onChange:broadcast});
  const defaultRedirectUri=req=>`${isLocal(req)?'http':'https'}://${req.headers.host}/api/youtube/callback`;
  const server=http.createServer(async(req,res)=>{
   try{
@@ -386,7 +395,7 @@ export function createStudioServer({root=ROOT,store=new StudioStore({root}),yout
   });
  });
  server.on('listening',()=>{if(startScheduler){store.start();automation.start();}timer=setInterval(broadcast,1000);});
- const close=async()=>{clearInterval(timer);automation.stop();await store.close();for(const client of sockets.clients)client.terminate();sockets.close();server.closeIdleConnections();await new Promise(resolve=>server.close(resolve));};
+ const close=async()=>{clearInterval(timer);automation.stop();await store.close();automation.closeDb();for(const client of sockets.clients)client.terminate();sockets.close();server.closeIdleConnections();await new Promise(resolve=>server.close(resolve));if(ownsDb&&sharedDb){try{sharedDb.close();}catch{}}};
  return {server,store,automation,close};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){

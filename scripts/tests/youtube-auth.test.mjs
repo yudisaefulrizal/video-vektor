@@ -93,8 +93,9 @@ test('multi-account OAuth flow validates state, persists accounts, and hides tok
  const acc1Updated=await f.youtube.handleCallback({code:'code-1-relogin',state:state3});
  assert.equal(acc1Updated.id,'UCchannel001');
  assert.equal(acc1Updated.hasRefreshToken,true);
- const raw=JSON.parse(readFileSync(f.youtube.file,'utf8'));
- assert.equal(raw.find(a=>a.id==='UCchannel001').refreshToken,'rt-1');
+ const reopened=new YouTubeAccountStore({root:f.root});
+ assert.equal(reopened.find('UCchannel001').refreshToken,'rt-1');
+ reopened.closeDb();
 
  // Public snapshot never contains secrets
  const snap=f.youtube.snapshot();
