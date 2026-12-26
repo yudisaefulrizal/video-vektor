@@ -12,6 +12,7 @@ import {pilihSuara,pengaturan} from './elevenlabs.mjs';
 import {DEFAULT_STYLE,listStyles,resolveStyle} from './styles.mjs';
 import {DEFAULT_RESOLUTION,RESOLUTIONS,resolveResolution} from './media.mjs';
 import {pruneProjectAssets} from './prune-assets.mjs';
+import {commitDataAudio} from './commit-audio.mjs';
 import {openStudioDb,studioDbPath,withTransaction} from './studio-db.mjs';
 
 const strOrNull=v=>(v===undefined||v===null)?null:String(v);
@@ -360,6 +361,10 @@ export class StudioStore{
     const cleaned=pruneProjectAssets(this.root,job.projectId);
     if(cleaned.removed.length)console.log(`Bersihkan aset ${job.projectId}: hemat ${(cleaned.bytes/1048576).toFixed(1)} MB (${cleaned.removed.length} item).`);
    }catch(error){console.error(`Gagal membersihkan aset ${job.projectId}:`,error.message);}
+   commitDataAudio(this.root,job.projectId).then(res=>{
+    if(res.committed)console.log(`Auto-commit data-audio (${job.projectId}): ${res.files} file${res.pushed?' (pushed)':''}.`);
+    if(res.pushError)console.warn(`Auto-push data-audio gagal (${job.projectId}):`,res.pushError);
+   }).catch(error=>{console.warn(`Auto-commit data-audio gagal (${job.projectId}):`,error.message);});
   }
   this.saveJob(job);
  }

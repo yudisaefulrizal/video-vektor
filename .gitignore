@@ -13,3 +13,4 @@ public/timeline.json
 .env
 .env.*
 !.env.example
+data-audio/

@@ -1,5 +1,0 @@
-{
-  "text": "Semua komponen lalu dikoreksi bersama lewat total loss menggunakan optimizer AdamW dengan pemangkasan gradien satu koma nol hingga maksimal seratus dua puluh epoch dan early stopping patience lima belas.",
-  "tagged_text": "[playful] Semua komponen lalu dikoreksi bersama lewat total loss menggunakan optimizer AdamW dengan pemangkasan gradien satu koma nol hingga maksimal seratus dua puluh epoch dan early stopping patience lima belas.",
-  "nama_suara": "yudi"
-}
