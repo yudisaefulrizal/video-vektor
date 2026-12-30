@@ -18,7 +18,7 @@ Setelah hook: tegaskan bahwa ini nyata atau penting, lalu ajukan pertanyaan inti
 
 #### Tahap 3: Isi
 1. Tampilkan asumsi yang terasa wajar, tunjukkan mengapa ia wajar, lalu tunjukkan batasnya.
-2. Bangun bab-bab berurutan dengan satu poros yang jelas: rintangan yang makin berat, skala atau tingkatan yang makin dalam, atau kronologi. Tiap bab punya judul singkat yang diucapkan sebagai penanda.
+2. Bangun bagian-bagian berurutan dengan satu poros yang jelas: rintangan yang makin berat, skala atau tingkatan yang makin dalam, atau kronologi. Tiap bagian punya judul singkat yang mengalir sebagai penanda transisi alami — jangan mengucapkan label atau nomor seperti "Bab 1", "Bab 2", "Bab satu", dan seterusnya.
 3. Di tiap bab: konsep, analogi, contoh nyata, lalu akibatnya.
 4. Cerita bertokoh bergerak sebagai rantai: tujuan, rencana, hambatan, hasil mengejutkan, lalu mundur sejenak untuk menjelaskan apa yang sebenarnya terjadi.
 5. Setelah cerita selesai, naikkan ke pertanyaan yang lebih luas, misalnya dilema kebijakan atau makna bagi manusia.

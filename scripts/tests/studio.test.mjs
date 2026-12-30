@@ -200,3 +200,21 @@ test('paused queue auto-retries exactly 1 failed job every 3 hours regardless of
  assert.equal(f.store.failedJobCount(),3);
  assert.equal(f.store.isQueuePaused(),false);
 });
+
+test('manual retry runs immediately even when queue is paused due to >3 failures',t=>{
+ const f=fixture(t,{maxAutoRetries:0});
+ for(let i=1;i<=4;i++){
+  f.store.create({title:`Proyek manual retry ${i}`});
+  f.store.tick();
+  f.children.at(-1).emit('close',1);
+ }
+ assert.equal(f.store.failedJobCount(),4);
+ assert.equal(f.store.isQueuePaused(),true);
+ const target=f.store.jobs[0];
+ f.store.retry(target.id);
+ f.store.tick();
+ assert.equal(f.children.length,5);
+ assert.equal(f.store.get(target.id).state,'running');
+ f.children.at(-1).emit('close',0);
+ assert.equal(f.store.get(target.id).state,'completed');
+});

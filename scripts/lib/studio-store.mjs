@@ -80,6 +80,31 @@ export class StudioStore{
  }
  _getMeta(key){try{return this._getMetaStmt.get(key)?.value??null;}catch{return null;}}
  _setMeta(key,value){try{if(value===null||value===undefined)this._delMetaStmt.run(key);else this._setMetaStmt.run(key,String(value));}catch{}}
+ _manualRetryIds(){
+  try{const raw=this._getMeta('manual_retry_ids');const arr=raw?JSON.parse(raw):[];return Array.isArray(arr)?arr.map(String):[];}catch{return [];}
+ }
+ _addManualRetryId(id){
+  const ids=this._manualRetryIds();
+  if(!ids.includes(id)){ids.push(id);this._setMeta('manual_retry_ids',JSON.stringify(ids));}
+ }
+ _removeManualRetryId(id){
+  const ids=this._manualRetryIds();
+  const next=ids.filter(x=>x!==id);
+  if(next.length!==ids.length)this._setMeta('manual_retry_ids',next.length?JSON.stringify(next):null);
+ }
+ pickManualRetryJob(){
+  const ids=this._manualRetryIds();
+  if(!ids.length)return null;
+  const keep=[];let chosen=null;
+  for(const id of ids){
+   const job=this.jobs.find(j=>j.id===id);
+   if(!job||!pending(job))continue;
+   keep.push(id);
+   if(!chosen&&(!job.scheduledAt||Date.parse(job.scheduledAt)<=this.now()))chosen=job;
+  }
+  if(keep.length!==ids.length)this._setMeta('manual_retry_ids',keep.length?JSON.stringify(keep):null);
+  return chosen;
+ }
  lastFailedRetryMs(){
   const saved=this._getMeta('last_failed_retry_at');
   if(saved){const ms=Date.parse(saved);if(Number.isFinite(ms))return ms;}
@@ -285,7 +310,7 @@ export class StudioStore{
   const job=this.get(id);if(!['failed','interrupted','stopped','timed_out'].includes(job.state))throw new StudioError('Pekerjaan ini tidak memerlukan pengulangan.',409);
   if(this.deleting.has(job.projectId))throw new StudioError('Proyek sedang dihapus.',409);
   if(this.jobs.some(other=>other.id!==id&&other.projectId===job.projectId&&(pending(other)||isActive(other))))throw new StudioError('Proyek ini sudah ada dalam antrean.',409);
-  Object.assign(job,{state:'queued',scheduledAt:null,startedAt:null,finishedAt:null,pid:null,error:null,stopRequested:false,autoRetries:0});this.save();return job;
+  Object.assign(job,{state:'queued',scheduledAt:null,startedAt:null,finishedAt:null,pid:null,error:null,stopRequested:false,autoRetries:0});this._addManualRetryId(job.id);this.save();return job;
  }
  applyRenames(){
   const dir=path.join(this.base,'studio/renames');if(!existsSync(dir))return;
@@ -380,7 +405,7 @@ export class StudioStore{
   if(this.child||this.locked())return;
   let next;
   if(this.isQueuePaused()){
-   next=this.pickFailedRetryJob();
+   next=this.pickManualRetryJob()??this.pickFailedRetryJob();
    if(!next)return;
   }else{
    next=this.jobs.filter(job=>pending(job)&&(!job.scheduledAt||Date.parse(job.scheduledAt)<=this.now())).sort((a,b)=>(Date.parse(a.scheduledAt??a.createdAt)-Date.parse(b.scheduledAt??b.createdAt)))[0];
@@ -407,7 +432,10 @@ export class StudioStore{
   const summary=owned?String(status.message??'').trim():'',detail=String(message??'').trim();
   const error=failureDetails(summary,detail);
   job.error=job.state==='completed'?null:job.state==='stopped'?'Dihentikan oleh pengguna.':job.state==='timed_out'?summary:error||'Proses terhenti. Naskah, audio, dan kode tetap tersedia.';
-  if(job.state==='failed'&&!this.closing&&!this.deleting.has(job.projectId)&&(job.autoRetries??0)<this.maxAutoRetries){
+  if(this._getMeta('active_probe_job_id')===job.id)this._setMeta('active_probe_job_id',null);
+  const wasManualRetry=this._manualRetryIds().includes(job.id);
+  this._removeManualRetryId(job.id);
+  if(job.state==='failed'&&!this.closing&&!this.deleting.has(job.projectId)&&!(wasManualRetry&&this.isQueuePaused())&&(job.autoRetries??0)<this.maxAutoRetries){
    Object.assign(job,{state:'queued',scheduledAt:null,startedAt:null,finishedAt:null,pid:null,stopRequested:false,autoRetries:(job.autoRetries??0)+1});
   }
   if(job.state==='completed'&&job.projectId){
@@ -421,7 +449,6 @@ export class StudioStore{
     if(res.pushError)console.warn(`Auto-push data-audio gagal (${job.projectId}):`,res.pushError);
    }).catch(error=>{console.warn(`Auto-commit data-audio gagal (${job.projectId}):`,error.message);});
   }
-  if(this._getMeta('active_probe_job_id')===job.id)this._setMeta('active_probe_job_id',null);
   this.saveJob(job);
  }
  closeDb(){
