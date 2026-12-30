@@ -194,25 +194,51 @@ export class YouTubeContentStore{
   this._deleteStmt.run(removed.id);
   return removed;
  }
+ syncProjectIds(store){
+  const jobs=store?.jobs??[];
+  if(!jobs.length||!this.items.length)return 0;
+  const jobsById=new Map(jobs.map(j=>[j.id,j]));
+  const updates=[];
+  const isoNow=new Date(this.now()).toISOString();
+  for(const item of this.items){
+   if(!item.jobId)continue;
+   const job=jobsById.get(item.jobId);
+   if(job?.projectId&&job.projectId!==item.projectId){
+    item.projectId=job.projectId;
+    item.updatedAt=isoNow;
+    updates.push(item);
+   }
+  }
+  if(updates.length){
+   withTransaction(this.db,()=>{
+    for(const item of updates){
+     this._updateLinkStmt.run(strOrNull(item.jobId),strOrNull(item.projectId),item.updatedAt,item.id);
+    }
+   });
+  }
+  return updates.length;
+ }
  enrich(item,{store,uploader,resultsById,jobs}={}){
   let productionStatus='draft';
   let result=null;
+  let effectiveProjectId=item.projectId??null;
   if(store){
    const jobList=jobs??store.jobs??[];
-   if(resultsById){
-    result=item.projectId?resultsById.get(item.projectId)??null:null;
-   }else{
-    const results=store.results?.()??[];
-    result=item.projectId?results.find(r=>r.id===item.projectId)??null:null;
-   }
    const relatedJobs=jobList.filter(j=>(item.jobId&&j.id===item.jobId)||(item.projectId&&j.projectId===item.projectId));
    const latestJob=relatedJobs.sort((a,b)=>String(b.createdAt??'').localeCompare(String(a.createdAt??'')))[0];
+   if(latestJob?.projectId)effectiveProjectId=latestJob.projectId;
+   if(resultsById){
+    result=effectiveProjectId?resultsById.get(effectiveProjectId)??null:null;
+   }else{
+    const results=store.results?.()??[];
+    result=effectiveProjectId?results.find(r=>r.id===effectiveProjectId)??null:null;
+   }
    if(result)productionStatus='completed';
    else if(latestJob)productionStatus=latestJob.state;
   }
   let publishStatus='unpublished',publishLabel='Belum dipublis',publishedUrl=null,publishedAt=null,publishedChannelTitle=null;
-  if(uploader&&item.projectId){
-   const uploads=uploader.listForProject(item.projectId);
+  if(uploader&&effectiveProjectId){
+   const uploads=uploader.listForProject(effectiveProjectId);
    const match=uploads.find(u=>u.channelId===item.channelId)??uploads[0];
    if(match){
     publishStatus='published';
@@ -224,6 +250,7 @@ export class YouTubeContentStore{
   }
   return {
    ...item,
+   projectId:effectiveProjectId,
    productionStatus,
    productionLabel:PRODUCTION_LABELS[productionStatus]??productionStatus,
    hasResult:Boolean(result),

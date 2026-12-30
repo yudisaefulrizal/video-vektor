@@ -137,3 +137,66 @@ test('public domain stays hidden until the minute-based entry path opens a sessi
  assert.equal((await get('/nuscode42',{'CF-Connecting-IP':'203.0.113.9'})).statusCode,404);
  assert.equal((await get('/nuscode42',{'CF-Connecting-IP':'203.0.113.10'})).statusCode,303);
 });
+
+test('queue pauses starting new jobs when more than 3 jobs fail and resumes after recovery',t=>{
+ const f=fixture(t,{maxAutoRetries:0});
+ for(let i=1;i<=4;i++){
+  const job=f.store.create({title:`Proyek gagal nomor ${i}`});
+  f.store.tick();
+  f.children.at(-1).emit('close',1);
+  assert.equal(f.store.get(job.id).state,'failed');
+ }
+ assert.equal(f.store.failedJobCount(),4);
+ assert.equal(f.store.isQueuePaused(),true);
+ const pendingJob=f.store.create({title:'Proyek menunggu saat jeda'});
+ f.store.tick();
+ assert.equal(f.children.length,4);
+ assert.equal(f.store.get(pendingJob.id).state,'queued');
+ // Recovering one failed job brings count down to 3 (<= limit) and resumes
+ f.store.retry(f.store.jobs[0].id);
+ assert.equal(f.store.failedJobCount(),3);
+ assert.equal(f.store.isQueuePaused(),false);
+ f.store.tick();
+ assert.equal(f.children.length,5);
+});
+
+test('paused queue auto-retries exactly 1 failed job every 3 hours regardless of result',t=>{
+ const f=fixture(t,{maxAutoRetries:1});
+ const t0=Date.parse('2026-11-03T03:00:00Z');
+ f.setNow(t0);
+ for(let i=1;i<=4;i++){
+  f.store.create({title:`Proyek probe gagal ${i}`});
+  f.store.tick();
+  f.children.at(-1).emit('close',1);
+  // maxAutoRetries=1 triggers one immediate retry before failing permanently
+  f.store.tick();
+  f.children.at(-1).emit('close',1);
+ }
+ assert.equal(f.store.failedJobCount(),4);
+ assert.equal(f.store.isQueuePaused(),true);
+ const beforeProbe=f.children.length;
+ // After 2 hours: still paused, no probe yet
+ f.setNow(t0+2*3600e3);
+ f.store.tick();
+ assert.equal(f.children.length,beforeProbe);
+ // After 3 hours: retries exactly 1 failed job (oldest first)
+ f.setNow(t0+3*3600e3);
+ f.store.tick();
+ assert.equal(f.children.length,beforeProbe+1);
+ // Even if it fails, it does NOT auto-retry immediately and next probe waits another 3 hours
+ f.children.at(-1).emit('close',1);
+ f.store.tick();
+ assert.equal(f.children.length,beforeProbe+1);
+ // After +2 hours (total 5h): still waiting
+ f.setNow(t0+5*3600e3);
+ f.store.tick();
+ assert.equal(f.children.length,beforeProbe+1);
+ // After +3 hours (total 6h): retries the next 1 failed job
+ f.setNow(t0+6*3600e3);
+ f.store.tick();
+ assert.equal(f.children.length,beforeProbe+2);
+ // If it succeeds, next probe still waits 3 hours
+ f.children.at(-1).emit('close',0);
+ assert.equal(f.store.failedJobCount(),3);
+ assert.equal(f.store.isQueuePaused(),false);
+});

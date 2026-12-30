@@ -47,6 +47,9 @@ const rowToJob=row=>{
 const mtimeOf=file=>{try{return statSync(file).mtimeMs;}catch{return -1;}};
 
 export const STEPS=['Folder proyek','Pra-produksi','Narasi','Visual & animasi','Thumbnail','Render video','Gabungkan audio','Simpan & bersihkan'];
+export const MAX_FAILED_JOBS=3;
+export const AUTO_RETRY_INTERVAL_MS=3*3600e3;
+const FAILED_STATES=new Set(['failed','interrupted','timed_out']);
 const isActive=job=>['running','stopping'].includes(job.state);
 const pending=job=>['queued','scheduled'].includes(job.state);
 const read=(file,fallback=null)=>{try{return readJson(file);}catch{return fallback;}};
@@ -54,8 +57,8 @@ export const isAlive=pid=>{if(!Number.isInteger(pid)||pid<=0)return false;try{pr
 export class StudioError extends Error{constructor(message,status=400){super(message);this.status=status;}}
 
 export class StudioStore{
- constructor({root=ROOT,db,now=Date.now,launch,maxAutoRetries=1}={}){
-  this.root=root;this.now=now;this.maxAutoRetries=maxAutoRetries;this.base=path.join(root,'.cache/video-pipeline');
+ constructor({root=ROOT,db,now=Date.now,launch,maxAutoRetries=1,maxFailedJobs=MAX_FAILED_JOBS,autoRetryIntervalMs=AUTO_RETRY_INTERVAL_MS}={}){
+  this.root=root;this.now=now;this.maxAutoRetries=maxAutoRetries;this.maxFailedJobs=maxFailedJobs;this.autoRetryIntervalMs=autoRetryIntervalMs;this.base=path.join(root,'.cache/video-pipeline');
   this.file=studioDbPath(root);
   this._ownsDb=!db;
   this.db=db??openStudioDb(root);
@@ -67,10 +70,53 @@ export class StudioStore{
    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   this._deleteProjectJobsStmt=this.db.prepare('DELETE FROM jobs WHERE project_id = ?');
+  this._getMetaStmt=this.db.prepare('SELECT value FROM meta WHERE key = ?');
+  this._setMetaStmt=this.db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)');
+  this._delMetaStmt=this.db.prepare('DELETE FROM meta WHERE key = ?');
   this.jobs=this.db.prepare('SELECT * FROM jobs ORDER BY seq ASC').all().map(rowToJob);
   this._resultsCache=new Map();
   this.launch=launch??(job=>spawn(process.execPath,[...(job.kind==='upgrade'?[path.join(ROOT,'scripts/upgrade-audio.mjs'),'--project',job.projectId]:[path.join(ROOT,'scripts/video.mjs'),'--title',job.title,'--id',job.projectId,'--timeout',String(job.timeoutSeconds??0),...(job.agent?['--agent',job.agent]:[]),...(job.style?['--style',job.style]:[]),...(job.skill?['--skill',job.skill]:[]),...(job.audio?['--audio',job.audio]:[]),...(job.resolution?['--resolution',job.resolution]:[]),...(job.notes?['--notes',job.notes]:[])])],{cwd:root,env:{...process.env,PIPELINE_JOB_ID:job.id},stdio:['ignore','pipe','pipe'],detached:false}));
   this.closing=false;this.child=null;this.deleting=new Set();
+ }
+ _getMeta(key){try{return this._getMetaStmt.get(key)?.value??null;}catch{return null;}}
+ _setMeta(key,value){try{if(value===null||value===undefined)this._delMetaStmt.run(key);else this._setMetaStmt.run(key,String(value));}catch{}}
+ lastFailedRetryMs(){
+  const saved=this._getMeta('last_failed_retry_at');
+  if(saved){const ms=Date.parse(saved);if(Number.isFinite(ms))return ms;}
+  let latest=0;
+  for(const job of this.jobs){
+   if(!FAILED_STATES.has(job.state))continue;
+   const ms=Date.parse(job.finishedAt??job.createdAt??'');
+   if(Number.isFinite(ms)&&ms>latest)latest=ms;
+  }
+  return latest;
+ }
+ nextAutoRetryAt(){
+  if(!this.isQueuePaused()||!(this.autoRetryIntervalMs>0))return null;
+  const last=this.lastFailedRetryMs();
+  const next=last>0?last+this.autoRetryIntervalMs:this.now()+this.autoRetryIntervalMs;
+  return new Date(Math.max(next,this.now())).toISOString();
+ }
+ pickFailedRetryJob(){
+  if(!this.isQueuePaused()||!(this.autoRetryIntervalMs>0))return null;
+  const activeProbeId=this._getMeta('active_probe_job_id');
+  if(activeProbeId){
+   const probe=this.jobs.find(j=>j.id===activeProbeId);
+   if(probe&&pending(probe))return probe;
+   this._setMeta('active_probe_job_id',null);
+  }
+  const now=this.now();
+  const last=this.lastFailedRetryMs();
+  if(last>0&&now-last<this.autoRetryIntervalMs)return null;
+  const candidate=this.jobs
+   .filter(j=>FAILED_STATES.has(j.state)&&!this.deleting.has(j.projectId)&&!this.jobs.some(o=>o.id!==j.id&&o.projectId===j.projectId&&(pending(o)||isActive(o))))
+   .sort((a,b)=>(Date.parse(a.finishedAt??a.createdAt??0)||0)-(Date.parse(b.finishedAt??b.createdAt??0)||0))[0];
+  if(!candidate)return null;
+  Object.assign(candidate,{state:'queued',scheduledAt:null,startedAt:null,finishedAt:null,pid:null,error:null,stopRequested:false,autoRetries:this.maxAutoRetries});
+  this.saveJob(candidate);
+  this._setMeta('last_failed_retry_at',new Date(now).toISOString());
+  this._setMeta('active_probe_job_id',candidate.id);
+  return candidate;
  }
  _writeJobRow(job,seq){
   this._upsertJobStmt.run(
@@ -314,8 +360,11 @@ export class StudioStore{
   if(running){const status=this.progress(running.projectId);active={...running,title:status?.pid===running.pid&&status.title||running.title,progress:status?.pid===running.pid?status:null};}
   else active=this.external();
   const latest=this.jobs.filter(job=>job.state==='completed').at(-1);
-  return {steps:STEPS,active,lastCompleted:latest??null,jobs:this.jobs,results:this.results(),agents:AGENTS,defaultAgent:(()=>{try{return resolveAgent();}catch{return DEFAULT_AGENT;}})(),styles:listStyles(),defaultStyle:(()=>{try{return resolveStyle();}catch{return DEFAULT_STYLE;}})(),skills:listSkills(this.root).map(({id,name})=>({id,name})),defaultSkill:(()=>{try{return resolveSkill().id;}catch{return DEFAULT_SKILL;}})(),resolutions:Object.values(RESOLUTIONS).map(({id,label,width,height})=>({id,label,width,height})),defaultResolution:DEFAULT_RESOLUTION,timezone:'Asia/Jakarta'};
+  const failedCount=this.failedJobCount();
+  return {steps:STEPS,active,lastCompleted:latest??null,jobs:this.jobs,failedCount,maxFailedJobs:this.maxFailedJobs,queuePaused:this.isQueuePaused(),nextAutoRetryAt:this.nextAutoRetryAt(),results:this.results(),agents:AGENTS,defaultAgent:(()=>{try{return resolveAgent();}catch{return DEFAULT_AGENT;}})(),styles:listStyles(),defaultStyle:(()=>{try{return resolveStyle();}catch{return DEFAULT_STYLE;}})(),skills:listSkills(this.root).map(({id,name})=>({id,name})),defaultSkill:(()=>{try{return resolveSkill().id;}catch{return DEFAULT_SKILL;}})(),resolutions:Object.values(RESOLUTIONS).map(({id,label,width,height})=>({id,label,width,height})),defaultResolution:DEFAULT_RESOLUTION,timezone:'Asia/Jakarta'};
  }
+ failedJobCount(){return this.jobs.filter(job=>FAILED_STATES.has(job.state)).length;}
+ isQueuePaused(){return this.maxFailedJobs>=0&&this.failedJobCount()>this.maxFailedJobs;}
  start(){this.tick();this.timer=setInterval(()=>this.tick(),1000);}
  tick(){
   if(this.closing||this.deleting.size)return;
@@ -329,8 +378,14 @@ export class StudioStore{
    return;
   }
   if(this.child||this.locked())return;
-  const next=this.jobs.filter(job=>pending(job)&&(!job.scheduledAt||Date.parse(job.scheduledAt)<=this.now())).sort((a,b)=>(Date.parse(a.scheduledAt??a.createdAt)-Date.parse(b.scheduledAt??b.createdAt)))[0];
-  if(!next)return;
+  let next;
+  if(this.isQueuePaused()){
+   next=this.pickFailedRetryJob();
+   if(!next)return;
+  }else{
+   next=this.jobs.filter(job=>pending(job)&&(!job.scheduledAt||Date.parse(job.scheduledAt)<=this.now())).sort((a,b)=>(Date.parse(a.scheduledAt??a.createdAt)-Date.parse(b.scheduledAt??b.createdAt)))[0];
+   if(!next)return;
+  }
   Object.assign(next,{state:'running',startedAt:new Date(this.now()).toISOString(),finishedAt:null,error:null,stopRequested:false});
   writeJson(this.controlFile(next.projectId),{jobId:next.id,startedAt:next.startedAt,timeoutSeconds:next.timeoutSeconds??0,stopRequested:false});this.save();
   let tail='',stderr='';
@@ -366,6 +421,7 @@ export class StudioStore{
     if(res.pushError)console.warn(`Auto-push data-audio gagal (${job.projectId}):`,res.pushError);
    }).catch(error=>{console.warn(`Auto-commit data-audio gagal (${job.projectId}):`,error.message);});
   }
+  if(this._getMeta('active_probe_job_id')===job.id)this._setMeta('active_probe_job_id',null);
   this.saveJob(job);
  }
  closeDb(){
