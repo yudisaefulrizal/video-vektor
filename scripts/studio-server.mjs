@@ -1,13 +1,15 @@
 import http from 'node:http';
 import {randomBytes} from 'node:crypto';
 import {WebSocketServer,WebSocket} from 'ws';
-import {createReadStream,existsSync,lstatSync,readFileSync,readdirSync,statSync} from 'node:fs';
+import {createReadStream,existsSync,lstatSync,mkdtempSync,readFileSync,readdirSync,rmSync,statSync} from 'node:fs';
+import os from 'node:os';
+import {spawn} from 'node:child_process';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {ROOT,DOWNLOAD_FILES} from './lib/pipeline.mjs';
 import {loadEnvironment} from './lib/project.mjs';
 import {StudioStore,StudioError} from './lib/studio-store.mjs';
-import {openStudioDb} from './lib/studio-db.mjs';
+import {openStudioDb,recordNcTtsEta,estimateNcTtsEta} from './lib/studio-db.mjs';
 import {YouTubeAccountStore} from './lib/youtube-auth.mjs';
 import {YouTubeUploader} from './lib/youtube-upload.mjs';
 import {YouTubeContentStore} from './lib/youtube-content.mjs';
@@ -97,6 +99,99 @@ export function createStudioServer({root=ROOT,db,store,youtube,uploader,content,
    if(gated(req)&&!isValidOAuthCallback){if(!tryEntry(req,res,url.pathname)){res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});res.end('Not Found');}return;}
    res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
    if(req.method==='GET'&&pathname==='/api/state'){json(res,store.snapshot());return;}
+   if(req.method==='GET'&&pathname==='/api/tts/speakers'){
+    const ncRoot=path.resolve(root,process.env.NC_TTS_ROOT||'nc-tts');
+    const speakersPath=path.join(ncRoot,'assets','speakers.json');
+    let rawSpeakers={yudi:0,id2:1,id3:2};
+    if(existsSync(speakersPath)){
+     try{const raw=JSON.parse(readFileSync(speakersPath,'utf8'));if(raw&&typeof raw==='object'&&!Array.isArray(raw))rawSpeakers=raw;}catch{}
+    }
+    const speakers=Object.entries(rawSpeakers)
+     .map(([name,id])=>({id:Number(id),name,label:`${name} (ID ${id})`}))
+     .filter(item=>Number.isInteger(item.id)&&item.id>=0)
+     .sort((a,b)=>a.id-b.id);
+    const envSpk=(process.env.NC_TTS_SPEAKER??'0').trim();
+    const matched=speakers.find(s=>String(s.id)===envSpk||s.name===envSpk);
+    const defaultSpeaker=matched?String(matched.id):String(speakers[0]?.id??0);
+    json(res,{speakers,defaultSpeaker,defaultSteps:8,defaultCfgScale:2.0});return;
+   }
+   if(req.method==='GET'&&pathname==='/api/tts/eta'){
+    const chars=Number.parseInt(url.searchParams.get('chars')??'0',10);
+    json(res,estimateNcTtsEta(sharedDb,Number.isFinite(chars)?chars:0));return;
+   }
+   if(req.method==='POST'&&pathname==='/api/tts'){
+    const payload=await body(req,32768);
+    const text=String(payload.text??'').trim();
+    if(!text)throw new StudioError('Teks tidak boleh kosong.',400);
+    if(text.length>5000)throw new StudioError('Teks maksimal 5000 karakter.',400);
+    const ncRoot=path.resolve(root,process.env.NC_TTS_ROOT||'nc-tts');
+    const scriptPath=path.join(ROOT,'scripts','nc_tts.py');
+    const ncVenvPy=path.join(ncRoot,'.venv','bin','python');
+    const rootVenvPy=path.join(ROOT,'.venv','bin','python');
+    const pyBin=process.env.NC_TTS_PYTHON?.trim()||(existsSync(ncVenvPy)?ncVenvPy:(existsSync(rootVenvPy)?rootVenvPy:'python3'));
+    const speaker=String(payload.speaker??process.env.NC_TTS_SPEAKER??'0').trim()||'0';
+    const steps=8;
+    const cfgScale=2.0;
+    const pauseRaw=Number(payload.pauseMs??process.env.NC_TTS_PAUSE_MS??'350');
+    const pauseMs=Number.isFinite(pauseRaw)?Math.min(2000,Math.max(0,pauseRaw)):350;
+    const seedRaw=Number.parseInt(payload.seed??process.env.NC_TTS_SEED??'-1',10);
+    const seed=Number.isFinite(seedRaw)?seedRaw:-1;
+    const tempDir=mkdtempSync(path.join(os.tmpdir(),'vv-tts-'));
+    const startMs=Date.now();
+    try{
+     const wavPath=path.join(tempDir,'output.wav');
+     const timingPath=path.join(tempDir,'output.json');
+     const jobs=JSON.stringify([{text,wav:wavPath,timing:timingPath}]);
+     await new Promise((resolve,reject)=>{
+      const child=spawn(pyBin,[scriptPath],{
+       cwd:ROOT,
+       env:{
+        ...process.env,
+        NC_TTS_ROOT:ncRoot,
+        NC_TTS_SPEAKER:speaker,
+        NC_TTS_STEPS:String(steps),
+        NC_TTS_CFG_SCALE:String(cfgScale),
+        NC_TTS_PAUSE_MS:String(pauseMs),
+        NC_TTS_SEED:String(seed),
+        NC_TTS_DEVICE:process.env.NC_TTS_DEVICE||'auto',
+       },
+       stdio:['pipe','pipe','pipe'],
+      });
+      let stderr='';
+      child.stderr.on('data',chunk=>{stderr+=chunk;if(stderr.length>4000)stderr=stderr.slice(-4000);});
+      child.on('error',err=>reject(new StudioError(`Gagal menjalankan NC-TTS (${pyBin}): ${err.message}`,500)));
+      child.on('close',code=>{
+       if(code===0)resolve();
+       else reject(new StudioError(`Sintesis NC-TTS gagal (${code}): ${stderr.trim()||'Periksa instalasi dependensi di nc-tts/.venv.'}`,500));
+      });
+      child.stdin.write(jobs);
+      child.stdin.end();
+     });
+     if(!existsSync(wavPath))throw new StudioError('Output audio tidak dihasilkan.',500);
+     const elapsedSec=(Date.now()-startMs)/1000;
+     recordNcTtsEta(sharedDb,text.length,elapsedSec);
+     const wavBuf=readFileSync(wavPath);
+     let duration='';
+     try{
+      const words=JSON.parse(readFileSync(timingPath,'utf8'));
+      if(Array.isArray(words)&&words.length)duration=String(words[words.length-1].end??'');
+     }catch{}
+     res.writeHead(200,{
+      'Content-Type':'audio/wav',
+      'Content-Length':wavBuf.length,
+      'Content-Disposition':'attachment; filename="nc-tts.wav"',
+      'Cache-Control':'no-store',
+      'X-Content-Type-Options':'nosniff',
+      'X-TTS-Speaker':speaker,
+      'X-Process-Seconds':elapsedSec.toFixed(3),
+      ...(duration?{'X-Audio-Duration':duration}:{}),
+     });
+     res.end(wavBuf);
+    }finally{
+     rmSync(tempDir,{recursive:true,force:true});
+    }
+    return;
+   }
    if(req.method==='GET'&&pathname==='/api/styles'){
     const imgExts=new Set(['.jpg','.jpeg','.png','.webp']);
     const defaultStyle=(()=>{try{return resolveStyle(undefined,root);}catch{return DEFAULT_STYLE;}})();
@@ -324,6 +419,26 @@ export function createStudioServer({root=ROOT,db,store,youtube,uploader,content,
     });
     json(res,{upload,uploads:uploader.listForProject(ytUploadRoute[1])},201);return;
    }
+   const ytShortUploadRoute=/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,71})\/youtube-upload-short$/.exec(pathname);
+   if(req.method==='POST'&&ytShortUploadRoute){
+    const payload=await body(req);
+    const projectId=ytShortUploadRoute[1];
+    const mainUpload=uploader.listForProject(projectId).find(u=>u.kind!=='short'&&(!payload.channelId||u.channelId===payload.channelId));
+    const upload=await uploader.uploadProjectShort({
+     projectId,
+     channelId:payload.channelId,
+     title:payload.title??mainUpload?.title,
+     mainVideoUrl:payload.mainVideoUrl??mainUpload?.url??null,
+     privacyStatus:'public'
+    });
+    json(res,{upload,uploads:uploader.listForProject(projectId)},201);return;
+   }
+   const genShortRoute=/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,71})\/generate-short$/.exec(pathname);
+   if(req.method==='POST'&&genShortRoute){
+    await body(req);
+    const outPath=await uploader.ensureProjectShort(genShortRoute[1]);
+    json(res,{ok:true,file:outPath,url:`/media/${encodeURIComponent(genShortRoute[1])}/short.mp4`},201);return;
+   }
    const upgradeRoute=/^\/api\/projects\/([a-z0-9][a-z0-9-]{0,71})\/upgrade-audio$/.exec(pathname);
    if(req.method==='POST'&&upgradeRoute){await body(req);const job=store.upgrade(upgradeRoute[1]);json(res,{job},201);store.tick();broadcast();return;}
    const jobRoute=/^\/api\/jobs\/([a-z0-9-]+)(\/retry|\/stop)?$/.exec(pathname);
@@ -383,7 +498,7 @@ export function createStudioServer({root=ROOT,db,store,youtube,uploader,content,
    };
    if(!assets[pathname])throw new StudioError('Halaman tidak ditemukan.',404);
    const tileHosts='https://server.arcgisonline.com https://tiles.openfreemap.org https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com';
-   res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob: ${tileHosts} https://yt3.ggpht.com https://lh3.googleusercontent.com; media-src 'self'; connect-src 'self' ws://${host} wss://${host} ${tileHosts}; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`);
+   res.setHeader('Content-Security-Policy',`default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob: ${tileHosts} https://yt3.ggpht.com https://lh3.googleusercontent.com; media-src 'self' blob:; connect-src 'self' ws://${host} wss://${host} ${tileHosts}; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`);
    fileResponse(req,res,path.join(root,assets[pathname]),root);
   }catch(error){if(res.headersSent){res.destroy();return;}json(res,{error:error instanceof URIError?'Alamat tidak valid.':error.message},error.status??(error instanceof URIError?400:500));}
  });

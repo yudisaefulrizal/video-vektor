@@ -1,6 +1,7 @@
 import {createReadStream,existsSync,lstatSync,readFileSync,statSync} from 'node:fs';
 import path from 'node:path';
 import {ROOT} from './pipeline.mjs';
+import {buildShort,SHORT_FILE} from './short.mjs';
 import {StudioError} from './studio-store.mjs';
 import {openStudioDb,studioDbPath,withTransaction} from './studio-db.mjs';
 
@@ -10,6 +11,7 @@ const MAX_TITLE=100;
 const MAX_DESCRIPTION=5000;
 const strOrNull=v=>(v===undefined||v===null)?null:String(v);
 const rowToUpload=row=>({
+ kind:row.kind==='short'?'short':'video',
  videoId:row.video_id,
  url:row.url,
  channelId:row.channel_id,
@@ -38,9 +40,9 @@ export class YouTubeUploader{
   this.db=db??openStudioDb(root);
   this._insertStmt=this.db.prepare(`
    INSERT INTO youtube_uploads (
-    project_id, video_id, url, channel_id, channel_title, title,
+    project_id, kind, video_id, url, channel_id, channel_title, title,
     privacy_status, thumbnail_uploaded, thumbnail_error, uploaded_at
-   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   this.uploads={};
   for(const row of this.db.prepare('SELECT * FROM youtube_uploads ORDER BY id DESC').all()){
@@ -52,6 +54,7 @@ export class YouTubeUploader{
  _insertRow(projectId,entry){
   this._insertStmt.run(
    String(projectId),
+   entry.kind==='short'?'short':'video',
    String(entry.videoId),
    String(entry.url??''),
    String(entry.channelId??''),
@@ -109,6 +112,87 @@ export class YouTubeUploader{
    return {uploaded:true,error:null};
   }catch(error){
    return {uploaded:false,error:error.message};
+  }
+ }
+ async ensureProjectShort(projectId){
+  const existing=this.resolveProjectFile(projectId,SHORT_FILE);
+  if(existing)return existing;
+  const videoPath=this.resolveProjectFile(projectId,'video.mp4');
+  if(!videoPath)throw new StudioError('Berkas video.mp4 tidak ditemukan.',404);
+  const timelinePath=path.join(this.root,'.cache/video-pipeline/projects',projectId,'timeline.json');
+  const outPath=path.join(this.root,'hasil',projectId,SHORT_FILE);
+  await buildShort({videoPath,timelinePath,outPath,root:this.root});
+  return outPath;
+ }
+ async uploadProjectShort({projectId,channelId,title,mainVideoUrl=null,privacyStatus='public'}={}){
+  if(!channelId)throw new StudioError('Pilih channel YouTube tujuan terlebih dahulu.',400);
+  const activeKey=`${projectId}:short`;
+  if(this.active.has(activeKey))throw new StudioError('Cuplikan Short ini sedang diupload ke YouTube. Tunggu hingga selesai.',409);
+  const baseTitle=String(title??'').trim();
+  if(!baseTitle)throw new StudioError('Judul cuplikan Short wajib diisi.',400);
+  const tag=' #Shorts';
+  const cleanTitle=baseTitle.toLowerCase().includes('#short')
+   ? baseTitle.slice(0,MAX_TITLE)
+   : `${baseTitle.slice(0,MAX_TITLE-tag.length).trim()}${tag}`;
+  const cleanDescription=[
+   mainVideoUrl?`Tonton video lengkapnya di sini: ${mainVideoUrl}`:'Lihat video lengkapnya di channel ini.',
+   '#Shorts'
+  ].join('\n\n').slice(0,MAX_DESCRIPTION);
+  const privacy=['public','unlisted','private'].includes(privacyStatus)?privacyStatus:'public';
+  const account=this.youtube.find(channelId);
+  const shortPath=await this.ensureProjectShort(projectId);
+  const fileSize=statSync(shortPath).size;
+
+  this.active.add(activeKey);
+  try{
+   const accessToken=await this.youtube.getValidAccessToken(channelId);
+   const initResponse=await this.fetch(UPLOAD_INIT_URL,{
+    method:'POST',
+    headers:{
+     Authorization:`Bearer ${accessToken}`,
+     'Content-Type':'application/json; charset=UTF-8',
+     'X-Upload-Content-Type':'video/mp4',
+     'X-Upload-Content-Length':String(fileSize)
+    },
+    body:JSON.stringify({
+     snippet:{title:cleanTitle,description:cleanDescription,categoryId:'27'},
+     status:{privacyStatus:privacy,selfDeclaredMadeForKids:false}
+    })
+   });
+   if(!initResponse.ok){
+    throw new StudioError(`Gagal memulai upload Short ke YouTube (${await parseError(initResponse)}).`,502);
+   }
+   const uploadUrl=initResponse.headers.get('location');
+   if(!uploadUrl)throw new StudioError('YouTube tidak mengembalikan URL upload Short.',502);
+
+   const uploadResponse=await this.fetch(uploadUrl,{
+    method:'PUT',
+    headers:{'Content-Type':'video/mp4','Content-Length':String(fileSize)},
+    body:createReadStream(shortPath),
+    duplex:'half'
+   });
+   if(!uploadResponse.ok){
+    throw new StudioError(`Upload Short ke YouTube gagal (${await parseError(uploadResponse)}).`,502);
+   }
+   const result=await uploadResponse.json();
+   const videoId=result?.id;
+   if(!videoId)throw new StudioError('YouTube tidak mengembalikan ID video Short.',502);
+
+   const entry={
+    kind:'short',
+    videoId:String(videoId),
+    url:`https://youtube.com/shorts/${encodeURIComponent(String(videoId))}`,
+    channelId:account.id,
+    channelTitle:account.title,
+    title:cleanTitle,
+    privacyStatus:privacy,
+    thumbnailUploaded:false,
+    thumbnailError:null,
+    uploadedAt:new Date(this.now()).toISOString()
+   };
+   return this.recordUpload(projectId,entry);
+  }finally{
+   this.active.delete(activeKey);
   }
  }
  async uploadProjectVideo({projectId,channelId,title,description='',includeThumbnail=true,privacyStatus='public'}={}){
@@ -180,6 +264,7 @@ export class YouTubeUploader{
    }
 
    const entry={
+    kind:'video',
     videoId:String(videoId),
     url:`https://youtu.be/${encodeURIComponent(String(videoId))}`,
     channelId:account.id,

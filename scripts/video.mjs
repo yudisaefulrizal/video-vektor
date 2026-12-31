@@ -28,5 +28,5 @@ if(!title&&!values.project&&['render','assemble'].includes(process.env.npm_lifec
   await runProject({title,timeoutSeconds,agent:values.agent,style:values.style,skill:values.skill,audio:values.audio,resolution:values.resolution,notes:values.notes,id:values.project??values.id,regenerate:!!values.regenerate,replan:!!values.replan,force:!!values.force,assembleOnly:!!values['assemble-only']});
  }catch(error){console.error(error.message);process.exitCode=1;}
 }else{
- console.error('Gunakan: npm run video -- "Judul video" [--agent codex|claude|cline|agy] [--style nama-gaya] [--skill nama-skill] [--audio local|edge|elevenlabs] [--resolution 480p|720p|1080p] atau npm run render -- --project <id>.');process.exitCode=1;
+ console.error('Gunakan: npm run video -- "Judul video" [--agent codex|claude|cline|agy] [--style nama-gaya] [--skill nama-skill] [--audio nc-tts:0|nc-tts:1|nc-tts:2|edge|elevenlabs] [--resolution 480p|720p|1080p] atau npm run render -- --project <id>.');process.exitCode=1;
 }

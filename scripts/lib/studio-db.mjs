@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS youtube_targets (
 CREATE TABLE IF NOT EXISTS youtube_uploads (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  project_id TEXT NOT NULL,
+ kind TEXT NOT NULL DEFAULT 'video',
  video_id TEXT NOT NULL,
  url TEXT NOT NULL,
  channel_id TEXT NOT NULL,
@@ -134,6 +135,12 @@ CREATE TABLE IF NOT EXISTS youtube_automation_logs (
  url TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_youtube_automation_logs_id ON youtube_automation_logs(id DESC);
+
+CREATE TABLE IF NOT EXISTS "eta-nc-tts" (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ jumlah_karakter INTEGER NOT NULL,
+ waktu REAL NOT NULL
+);
 `;
 
 export function withTransaction(db,fn){
@@ -396,6 +403,44 @@ export function migrateFromJson(db,root=ROOT,{force=false}={}){
  return {migrated:true,counts};
 }
 
+export function recordNcTtsEta(db,jumlahKarakter,waktu){
+ const chars=Math.max(1,Math.trunc(Number(jumlahKarakter)||0));
+ const secs=Number(waktu);
+ if(!db||!Number.isFinite(secs)||secs<=0)return;
+ db.prepare('INSERT INTO "eta-nc-tts" (jumlah_karakter, waktu) VALUES (?, ?)').run(chars,Math.round(secs*1000)/1000);
+}
+export function estimateNcTtsEta(db,jumlahKarakter){
+ const chars=Math.max(1,Math.trunc(Number(jumlahKarakter)||0));
+ if(!db)return {etaSeconds:Math.round((3+chars*0.04)*10)/10,samples:0,avgSecondsPerChar:0.04};
+ const rows=db.prepare('SELECT jumlah_karakter, waktu FROM "eta-nc-tts" ORDER BY id DESC LIMIT 100').all();
+ if(!rows.length){
+  return {etaSeconds:Math.round((3+chars*0.04)*10)/10,samples:0,avgSecondsPerChar:0.04};
+ }
+ let sumX=0,sumY=0,sumXX=0,sumXY=0;
+ for(const r of rows){
+  const x=Math.max(1,Number(r.jumlah_karakter)||1);
+  const y=Math.max(0,Number(r.waktu)||0);
+  sumX+=x;sumY+=y;sumXX+=x*x;sumXY+=x*y;
+ }
+ const n=rows.length;
+ const avgSecPerChar=sumX>0?sumY/sumX:0.04;
+ let eta=avgSecPerChar*chars;
+ if(n>=2){
+  const denom=n*sumXX-sumX*sumX;
+  if(denom>0){
+   const slope=(n*sumXY-sumX*sumY)/denom;
+   const intercept=(sumY-slope*sumX)/n;
+   if(slope>0&&intercept>=0)eta=intercept+slope*chars;
+  }
+ }
+ if(!Number.isFinite(eta)||eta<1)eta=Math.max(1,sumY/n);
+ return {
+  etaSeconds:Math.round(eta*10)/10,
+  samples:n,
+  avgSecondsPerChar:Math.round(avgSecPerChar*10000)/10000,
+ };
+}
+
 export function openStudioDb(root=ROOT){
  const dbFile=studioDbPath(root);
  mkdirSync(path.dirname(dbFile),{recursive:true});
@@ -406,6 +451,7 @@ export function openStudioDb(root=ROOT){
  db.exec('PRAGMA busy_timeout = 5000;');
  db.exec('PRAGMA foreign_keys = ON;');
  db.exec(SCHEMA_SQL);
+ try{db.exec("ALTER TABLE youtube_uploads ADD COLUMN kind TEXT NOT NULL DEFAULT 'video';");}catch{}
  migrateFromJson(db,root);
  try{chmodSync(dbFile,0o600);}catch{}
  return db;

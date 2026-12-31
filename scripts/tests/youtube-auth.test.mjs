@@ -277,7 +277,7 @@ test('channel content list supports add, produce, live status, and delete',async
    agent:'agy',
    skill:'kurzgesagt',
    style:'hibrid-realistis',
-   audio:'local',
+   audio:'nc-tts',
    resolution:'1080p'
   })
  });
@@ -461,7 +461,7 @@ test('YouTubeAutomation pauses schedule on empty stock and pauses auto-produce w
  assert.equal(tick.published.length,0);
 
  // Add 1 draft -> auto-produce queues it immediately
- const draft=content.create('UCchannel001',{title:'Video Otomatis Pertama',agent:'agy',skill:'kurzgesagt',style:'hibrid-realistis',audio:'local',resolution:'1080p'});
+ const draft=content.create('UCchannel001',{title:'Video Otomatis Pertama',agent:'agy',skill:'kurzgesagt',style:'hibrid-realistis',audio:'nc-tts',resolution:'1080p'});
  status=auto.statusFor('UCchannel001');
  assert.equal(status.produceState,'active');
  tick=await auto.tick();

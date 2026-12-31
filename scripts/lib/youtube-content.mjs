@@ -1,5 +1,8 @@
 import {randomUUID} from 'node:crypto';
+import {existsSync} from 'node:fs';
+import path from 'node:path';
 import {ROOT} from './pipeline.mjs';
+import {SHORT_FILE} from './short.mjs';
 import {StudioError} from './studio-store.mjs';
 import {openStudioDb,studioDbPath,withTransaction} from './studio-db.mjs';
 import {DEFAULT_AGENT,resolveAgent} from './agent-session.mjs';
@@ -96,7 +99,7 @@ export class YouTubeContentStore{
   if(title.length<3||title.length>200)throw new StudioError('Tema harus berisi 3–200 karakter.',400);
   const notes=String(input.notes??'').trim();
   if(notes.length>2000)throw new StudioError('Catatan maksimal 2000 karakter.',400);
-  let agent=DEFAULT_AGENT,skill=DEFAULT_SKILL,style=DEFAULT_STYLE,audio='elevenlabs',resolution=DEFAULT_RESOLUTION;
+  let agent=DEFAULT_AGENT,skill=DEFAULT_SKILL,style=DEFAULT_STYLE,audio='nc-tts:0',resolution=DEFAULT_RESOLUTION;
   try{agent=resolveAgent(input.agent);}catch(e){throw new StudioError(e.message,400);}
   try{skill=resolveSkill(input.skill).id;}catch(e){throw new StudioError(e.message,400);}
   try{style=resolveStyle(input.style);}catch(e){throw new StudioError(e.message,400);}
@@ -237,15 +240,26 @@ export class YouTubeContentStore{
    else if(latestJob)productionStatus=latestJob.state;
   }
   let publishStatus='unpublished',publishLabel='Belum dipublis',publishedUrl=null,publishedAt=null,publishedChannelTitle=null;
+  let shortPublishStatus='unpublished',shortPublishLabel='Belum dipublis',shortPublishedUrl=null,shortPublishedAt=null;
+  const hasShort=Boolean(effectiveProjectId&&existsSync(path.join(this.root,'hasil',effectiveProjectId,SHORT_FILE)));
   if(uploader&&effectiveProjectId){
    const uploads=uploader.listForProject(effectiveProjectId);
-   const match=uploads.find(u=>u.channelId===item.channelId)??uploads[0];
+   const mainUploads=uploads.filter(u=>u.kind!=='short');
+   const shortUploads=uploads.filter(u=>u.kind==='short');
+   const match=mainUploads.find(u=>u.channelId===item.channelId)??mainUploads[0];
    if(match){
     publishStatus='published';
     publishLabel=match.privacyStatus==='public'?'Public':match.privacyStatus;
     publishedUrl=match.url;
     publishedAt=match.uploadedAt;
     publishedChannelTitle=match.channelTitle;
+   }
+   const shortMatch=shortUploads.find(u=>u.channelId===item.channelId)??shortUploads[0];
+   if(shortMatch){
+    shortPublishStatus='published';
+    shortPublishLabel=shortMatch.privacyStatus==='public'?'Public':shortMatch.privacyStatus;
+    shortPublishedUrl=shortMatch.url;
+    shortPublishedAt=shortMatch.uploadedAt;
    }
   }
   return {
@@ -254,11 +268,16 @@ export class YouTubeContentStore{
    productionStatus,
    productionLabel:PRODUCTION_LABELS[productionStatus]??productionStatus,
    hasResult:Boolean(result),
+   hasShort,
    publishStatus,
    publishLabel,
    publishedUrl,
    publishedAt,
-   publishedChannelTitle
+   publishedChannelTitle,
+   shortPublishStatus,
+   shortPublishLabel,
+   shortPublishedUrl,
+   shortPublishedAt
   };
  }
  listForChannel(channelId,{store,uploader}={}){

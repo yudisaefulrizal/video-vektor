@@ -39,7 +39,7 @@ test('legacy JSON files migrate cleanly, idempotently, and with mode 0600',t=>{
   ]
  }));
  writeFileSync(path.join(studioDir,'youtube-content.json'),JSON.stringify([
-  {id:'c-top',channelId:'UC1',title:'Top Item',notes:'',agent:'agy',skill:'kurzgesagt',style:'hibrid-realistis',audio:'local',resolution:'1080p',timeoutSeconds:0,projectId:null,jobId:null,createdAt:'2026-12-03T00:00:00Z',updatedAt:'2026-12-03T00:00:00Z'},
+  {id:'c-top',channelId:'UC1',title:'Top Item',notes:'',agent:'agy',skill:'kurzgesagt',style:'hibrid-realistis',audio:'nc-tts',resolution:'1080p',timeoutSeconds:0,projectId:null,jobId:null,createdAt:'2026-12-03T00:00:00Z',updatedAt:'2026-12-03T00:00:00Z'},
   {id:'c-bot',channelId:'UC1',title:'Bottom Item',notes:'n',agent:'agy',skill:'kurzgesagt',style:'hibrid-realistis',audio:'elevenlabs',resolution:'1080p',timeoutSeconds:30,projectId:'video-satu',jobId:'job-1',createdAt:'2026-12-01T00:00:00Z',updatedAt:'2026-12-01T00:00:00Z'}
  ]));
  writeFileSync(path.join(studioDir,'youtube-automation.json'),JSON.stringify({
@@ -100,13 +100,13 @@ test('all six stores persist mutations across restarts',t=>{
  const content1=new YouTubeContentStore({root,db:db1});
  const auto1=new YouTubeAutomation({root,db:db1,store:store1,youtube:yt1,uploader:uploader1,content:content1,targets:targets1});
 
- const job=store1.create({title:'Persistensi SQLite',audio:'local'});
+ const job=store1.create({title:'Persistensi SQLite',audio:'nc-tts'});
  yt1.accounts.push({id:'UC-persist',title:'Persist Ch',refreshToken:'rt-x',connectedAt:'2026-12-01T00:00:00Z'});
  yt1.save();
  targets1.set('UC-persist',{enabled:true,minReadyStock:5,autoProduce:true,autoPublish:true,postSlots:[{time:'09:00',enabled:true},{time:'13:00',enabled:false},{time:'18:00',enabled:false}]});
  uploader1.recordUpload(job.projectId,{videoId:'vid-p',url:'https://youtu.be/vid-p',channelId:'UC-persist',channelTitle:'Persist Ch',title:'Persist',privacyStatus:'public',thumbnailUploaded:true,thumbnailError:null,uploadedAt:'2026-12-02T00:00:00Z'});
- const item1=content1.create('UC-persist',{title:'Item Pertama',audio:'local'});
- const {added}=content1.bulkCreate('UC-persist',[{tema:'Bulk Satu'},{tema:'Bulk Dua'}],{audio:'local'});
+ const item1=content1.create('UC-persist',{title:'Item Pertama',audio:'nc-tts'});
+ const {added}=content1.bulkCreate('UC-persist',[{tema:'Bulk Satu'},{tema:'Bulk Dua'}],{audio:'nc-tts'});
  assert.equal(added.length,2);
  content1.linkJob(item1.id,job);
  auto1.state.lastSlots['UC-persist']='2026-12-02|09:00';
@@ -175,9 +175,9 @@ test('YouTubeContentStore.listForChannel calls store.results() at most once',t=>
  const db=openStudioDb(root);
  t.after(()=>db.close());
  const content=new YouTubeContentStore({root,db});
- content.create('UC-ch',{title:'Konten Satu',audio:'local'});
- content.create('UC-ch',{title:'Konten Dua',audio:'local'});
- content.create('UC-ch',{title:'Konten Tiga',audio:'local'});
+ content.create('UC-ch',{title:'Konten Satu',audio:'nc-tts'});
+ content.create('UC-ch',{title:'Konten Dua',audio:'nc-tts'});
+ content.create('UC-ch',{title:'Konten Tiga',audio:'nc-tts'});
 
  let calls=0;
  const fakeStore={

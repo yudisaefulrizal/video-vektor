@@ -12,11 +12,19 @@ ROOT = Path(__file__).resolve().parents[1]
 FPS = 30
 VOICE = os.environ.get('TTS_VOICE', 'id-ID-ArdiNeural')
 RATE = os.environ.get('TTS_RATE', '-5%')
-ENGINE = os.environ.get('TTS_ENGINE', 'local')
-LOCAL_TTS_PYTHON = os.environ.get('LOCAL_TTS_PYTHON', '/home/nuscode/nuscode/model-suara/f5tts/.venv/bin/python')
-LOCAL_TTS_MODEL = os.environ.get('LOCAL_TTS_MODEL', '/home/nuscode/nuscode/model-suara/model/best-destilasi-f5tts.pt')
-LOCAL_TTS_SPK = os.environ.get('LOCAL_TTS_SPK', '0')
-LOCAL_TTS_STEPS = os.environ.get('LOCAL_TTS_STEPS', '8')
+ENGINE = os.environ.get('TTS_ENGINE', 'nc-tts')
+NC_TTS_ROOT = Path(os.environ.get('NC_TTS_ROOT', str(ROOT / 'nc-tts')))
+_default_nc_python = NC_TTS_ROOT / '.venv' / 'bin' / 'python'
+NC_TTS_PYTHON = os.environ.get(
+    'NC_TTS_PYTHON',
+    str(_default_nc_python if _default_nc_python.is_file() else (ROOT / '.venv' / 'bin' / 'python')),
+)
+NC_TTS_SPEAKER = os.environ.get('NC_TTS_SPEAKER', '0')
+NC_TTS_STEPS = os.environ.get('NC_TTS_STEPS', '8')
+NC_TTS_CFG_SCALE = os.environ.get('NC_TTS_CFG_SCALE', '2.0')
+NC_TTS_PAUSE_MS = os.environ.get('NC_TTS_PAUSE_MS', '350')
+NC_TTS_SEED = os.environ.get('NC_TTS_SEED', '-1')
+NC_TTS_DEVICE = os.environ.get('NC_TTS_DEVICE', 'auto')
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -51,19 +59,22 @@ async def main():
     scratch_root.mkdir(parents=True, exist_ok=True)
     scenes = []
     scene_states = []
-    pending_local = []
+    pending_nctts = []
     for i, scene in enumerate(source):
         target = audio_dir/f'scene-{i+1}.mp3'
         timing_path = target.with_suffix('.json')
         meta_path = target.with_suffix('.meta.json')
-        if ENGINE == 'local':
+        if ENGINE == 'nc-tts':
+            model_file = NC_TTS_ROOT / 'models' / 'nctts_best_ema.pt'
             signature = hashlib.sha256(json.dumps({
-                'engine': 'local',
+                'engine': 'nc-tts',
                 'text': scene['audio_text'],
-                'model': LOCAL_TTS_MODEL,
-                'spk': LOCAL_TTS_SPK,
-                'steps': LOCAL_TTS_STEPS,
-                'vocab': 'per-ckpt-no-slash',
+                'model': str(model_file),
+                'speaker': NC_TTS_SPEAKER,
+                'steps': NC_TTS_STEPS,
+                'cfg_scale': NC_TTS_CFG_SCALE,
+                'pause_ms': NC_TTS_PAUSE_MS,
+                'seed': NC_TTS_SEED,
             }, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         else:
             signature = hashlib.sha256(json.dumps({'text': scene['audio_text'], 'voice': VOICE, 'rate': RATE}, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
@@ -82,14 +93,14 @@ async def main():
             else:
                 # Adopt the already approved, matching cached narration once.
                 old = previous['scenes'][i] if i < len(previous['scenes']) else {}
-                valid = ENGINE != 'local' and old.get('audio_text') == scene['audio_text']
+                valid = ENGINE != 'nc-tts' and old.get('audio_text') == scene['audio_text']
         if ENGINE == 'elevenlabs' and upgraded is None:
             valid = False
         if not valid:
             if ENGINE == 'elevenlabs':
                 raise RuntimeError(f'ElevenLabs narration for scene {i+1} is missing or changed')
-            elif ENGINE == 'local':
-                pending_local.append((i, scene, target, timing_path))
+            elif ENGINE == 'nc-tts':
+                pending_nctts.append((i, scene, target, timing_path))
             else:
                 import edge_tts
                 for attempt in range(3):
@@ -116,13 +127,13 @@ async def main():
                         await asyncio.sleep(2)
         scene_states.append((i, scene, target, timing_path, meta_path, signature, valid, upgraded))
 
-    if pending_local:
-        if not Path(LOCAL_TTS_PYTHON).is_file():
-            raise RuntimeError(f'Python untuk TTS lokal tidak ditemukan: {LOCAL_TTS_PYTHON}')
-        with tempfile.TemporaryDirectory(prefix='local-tts-', dir=scratch_root) as scratch:
+    if pending_nctts:
+        if not Path(NC_TTS_PYTHON).is_file():
+            raise RuntimeError(f'Python untuk NC-TTS tidak ditemukan: {NC_TTS_PYTHON}')
+        with tempfile.TemporaryDirectory(prefix='nc-tts-', dir=scratch_root) as scratch:
             scratch_path = Path(scratch)
             jobs = []
-            for i, scene, target, timing_path in pending_local:
+            for i, scene, target, timing_path in pending_nctts:
                 jobs.append({
                     'text': scene['audio_text'],
                     'wav': str(scratch_path/f'scene-{i+1}.wav'),
@@ -130,12 +141,16 @@ async def main():
                 })
             env = {
                 **os.environ,
-                'LOCAL_TTS_MODEL': LOCAL_TTS_MODEL,
-                'LOCAL_TTS_SPK': LOCAL_TTS_SPK,
-                'LOCAL_TTS_STEPS': LOCAL_TTS_STEPS,
+                'NC_TTS_ROOT': str(NC_TTS_ROOT),
+                'NC_TTS_SPEAKER': NC_TTS_SPEAKER,
+                'NC_TTS_STEPS': NC_TTS_STEPS,
+                'NC_TTS_CFG_SCALE': NC_TTS_CFG_SCALE,
+                'NC_TTS_PAUSE_MS': NC_TTS_PAUSE_MS,
+                'NC_TTS_SEED': NC_TTS_SEED,
+                'NC_TTS_DEVICE': NC_TTS_DEVICE,
             }
-            subprocess.run([LOCAL_TTS_PYTHON, str(Path(__file__).resolve().parent/'local_tts.py')], input=json.dumps(jobs, ensure_ascii=False), text=True, check=True, env=env)
-            for (i, scene, target, timing_path), job in zip(pending_local, jobs):
+            subprocess.run([NC_TTS_PYTHON, str(Path(__file__).resolve().parent/'nc_tts.py')], input=json.dumps(jobs, ensure_ascii=False), text=True, check=True, env=env)
+            for (i, scene, target, timing_path), job in zip(pending_nctts, jobs):
                 wav_path = Path(job['wav'])
                 mp3_pending = scratch_path/target.name
                 subprocess.check_output(['ffmpeg','-y','-v','error','-i',str(wav_path),'-codec:a','libmp3lame','-qscale:a','2',str(mp3_pending)])
@@ -148,8 +163,8 @@ async def main():
         atomic_text(meta_path, json.dumps({**(upgraded if valid and upgraded else {'signature': signature}), 'audio': digest(target), 'timing': digest(timing_path)}, indent=2))
         words = json.loads(timing_path.read_text())
         duration = float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1',str(target)]))
-        # Cut TTS container silence; keep a natural spoken breath. Local TTS starts immediately at 0.
-        trim_start = 0 if ENGINE == 'local' else 2
+        # Cut TTS container silence; keep a natural spoken breath. NC-TTS starts immediately at 0.
+        trim_start = 0 if ENGINE == 'nc-tts' else 2
         trim_end = min(math.ceil((words[-1]['end'] + .14)*FPS), math.floor(duration*FPS))
         lead = 12 if i == 0 else 0
         audio_duration = (trim_end-trim_start)/FPS

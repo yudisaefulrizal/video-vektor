@@ -54,31 +54,37 @@ function renderTable() {
   const results = view === 'jadwal' ? [] : state.results;
   const rows = (view === 'hasil' ? [] : jobs).map(job => {
     const action = ['scheduled', 'queued'].includes(job.state) ? `<button class="row-action" data-edit="${job.id}">Ubah jadwal</button>` : resumable(job) ? `<button class="row-action" data-retry="${job.id}">Lanjutkan</button>` : `<button class="row-action" data-stop="${job.id}" data-force="${job.state === 'stopping'}">${job.state === 'stopping' ? 'Paksa Stop' : 'Stop'}</button>`;
-    return `<tr><td>${projectCell(job.title, job.kind === 'upgrade' ? 'Upgrade audio ElevenLabs' : job.state === 'running' ? 'Sedang diproduksi' : job.state === 'scheduled' ? 'Mulai otomatis sesuai jadwal' : job.state === 'queued' ? 'Menunggu giliran' : job.state === 'stopping' ? 'Menghentikan proses' : 'Data proyek dapat dipakai kembali', job.projectId, false)}</td><td class="start-date">${job.scheduledAt ? esc(dateTime(job.scheduledAt)) : job.startedAt ? esc(dateTime(job.startedAt)) : 'Segera setelah giliran tersedia'}</td><td>${badge(job.state)}</td><td><div class="job-actions">${action}${deleteButton(job.projectId, job.title)}</div></td></tr>`;
+    return `<tr><td>${projectCell(job.title, job.kind === 'upgrade' ? 'Upgrade audio ElevenLabs' : job.state === 'running' ? 'Sedang diproduksi' : job.state === 'scheduled' ? 'Mulai otomatis sesuai jadwal' : job.state === 'queued' ? 'Menunggu giliran' : job.state === 'stopping' ? 'Menghentikan proses' : 'Data proyek dapat dipakai kembali', job.projectId, false)}</td><td class="start-date">${job.scheduledAt ? esc(dateTime(job.scheduledAt)) : job.startedAt ? esc(dateTime(job.startedAt)) : 'Segera setelah giliran tersedia'}</td><td>${badge(job.state)}</td><td>${badge('queued', 'Menunggu')}</td><td><div class="job-actions">${action}${deleteButton(job.projectId, job.title)}</div></td></tr>`;
   });
-  for (const result of results) rows.push(`<tr><td>${projectCell(result.title, result.duration ? `${result.duration.toLocaleString('id-ID', { maximumFractionDigits: 1 })} detik · Video & audio` : 'Video & audio', result.id, result.poster)}</td><td class="start-date">${esc(dateTime(result.updatedAt))}</td><td>${badge('completed')}</td><td><div class="job-actions"><button class="row-action" data-result="${esc(result.id)}">Buka hasil</button>${deleteButton(result.id, result.title)}</div></td></tr>`);
+  for (const result of results) {
+    const hasShort = (result.files ?? []).includes('short.mp4');
+    const shortCell = hasShort ? badge('completed', 'Siap') : badge('queued', 'Belum dibuat');
+    rows.push(`<tr><td>${projectCell(result.title, result.duration ? `${result.duration.toLocaleString('id-ID', { maximumFractionDigits: 1 })} detik · Video & audio` : 'Video & audio', result.id, result.poster)}</td><td class="start-date">${esc(dateTime(result.updatedAt))}</td><td>${badge('completed')}</td><td>${shortCell}</td><td><div class="job-actions"><button class="row-action" data-result="${esc(result.id)}">Buka hasil</button>${deleteButton(result.id, result.title)}</div></td></tr>`);
+  }
   const count = rows.length; $('item-count').textContent = `${count} ${view === 'hasil' ? 'proyek' : 'item'}`;
-  const markup = rows.join('') || `<tr><td colspan="4" class="empty-table">${icon(view === 'hasil' ? 'film' : 'calendar')}${view === 'hasil' ? 'Video yang selesai akan tampil di sini.' : view === 'jadwal' ? 'Belum ada jadwal. Atur waktu mulai dari halaman Studio.' : 'Belum ada antrean atau hasil. Mulai dengan judul pertama Anda.'}</td></tr>`;
+  const markup = rows.join('') || `<tr><td colspan="5" class="empty-table">${icon(view === 'hasil' ? 'film' : 'calendar')}${view === 'hasil' ? 'Video yang selesai akan tampil di sini.' : view === 'jadwal' ? 'Belum ada jadwal. Atur waktu mulai dari halaman Studio.' : 'Belum ada antrean atau hasil. Mulai dengan judul pertama Anda.'}</td></tr>`;
   if (tableMarkup !== markup) { $('queue-body').innerHTML = markup; tableMarkup = markup; }
 }
 function render() {
   if (!state) return;
   const queued = state.jobs.filter(j => ['queued', 'scheduled'].includes(j.state)).length; $('queue-count').hidden = !queued; $('queue-count').textContent = queued;
   $('studio-view').hidden = view !== 'studio';
+  $('tts-view').hidden = view !== 'tts';
   $('jadwal-view').hidden = view !== 'jadwal';
   $('assets-view').hidden = view !== 'aset';
   $('youtube-view').hidden = view !== 'youtube';
   $('konten-view').hidden = view !== 'konten';
   $('target-view').hidden = view !== 'target';
   $('gaya-view').hidden = view !== 'gaya';
-  $('queue-section').hidden = view === 'aset' || view === 'youtube' || view === 'konten' || view === 'target' || view === 'gaya';
-  $('page-title').innerHTML = (view === 'jadwal' ? 'Jadwal & Log' : view === 'hasil' ? 'Hasil video' : view === 'aset' ? 'List Asset' : view === 'youtube' ? 'Akun YouTube' : view === 'konten' ? 'Daftar konten' : view === 'target' ? 'Target konten' : view === 'gaya' ? 'Contoh gaya' : 'Studio video') + '<span>.</span>';
-  $('page-description').textContent = view === 'jadwal' ? 'Pantau jadwal posting, stok siap, dan log otomasi semua channel.' : view === 'hasil' ? 'Satu tempat untuk video, naskah, dan audio final Anda.' : view === 'aset' ? 'Katalog aset visual reusable — termasuk Map, Timeline, Data Viz, dan Gaya Animasi.' : view === 'youtube' ? 'Kelola akun Google/YouTube yang login untuk upload video.' : view === 'konten' ? 'Rencana tema, variabel produksi, status produksi, dan status publis per channel.' : view === 'target' ? 'Atur target harian, jam posting WIB, dan stok konten siap minimal per channel.' : view === 'gaya' ? 'Pratinjau animasi, panduan style.md, dan contoh kode komponen.' : 'Satu judul, satu proyek, satu hasil final.';
+  $('queue-section').hidden = view === 'tts' || view === 'aset' || view === 'youtube' || view === 'konten' || view === 'target' || view === 'gaya';
+  $('page-title').innerHTML = (view === 'tts' ? 'TTS' : view === 'jadwal' ? 'Jadwal & Log' : view === 'hasil' ? 'Hasil video' : view === 'aset' ? 'List Asset' : view === 'youtube' ? 'Akun YouTube' : view === 'konten' ? 'Daftar konten' : view === 'target' ? 'Target konten' : view === 'gaya' ? 'Contoh gaya' : 'Studio video') + '<span>.</span>';
+  $('page-description').textContent = view === 'tts' ? 'Ubah teks menjadi suara NC-TTS dan unduh hasilnya tanpa disimpan permanen.' : view === 'jadwal' ? 'Pantau jadwal posting, stok siap, dan log otomasi semua channel.' : view === 'hasil' ? 'Satu tempat untuk video, naskah, dan audio final Anda.' : view === 'aset' ? 'Katalog aset visual reusable — termasuk Map, Timeline, Data Viz, dan Gaya Animasi.' : view === 'youtube' ? 'Kelola akun Google/YouTube yang login untuk upload video.' : view === 'konten' ? 'Rencana tema, variabel produksi, status produksi, dan status publis per channel.' : view === 'target' ? 'Atur target harian, jam posting WIB, dan stok konten siap minimal per channel.' : view === 'gaya' ? 'Pratinjau animasi, panduan style.md, dan contoh kode komponen.' : 'Satu judul, satu proyek, satu hasil final.';
   $('queue-heading').textContent = view === 'jadwal' ? 'Antrean produksi aktif' : view === 'hasil' ? 'Semua hasil' : 'Antrean & hasil';
   $('queue-description').textContent = view === 'jadwal' ? 'Pekerjaan video yang sedang berjalan atau menunggu giliran.' : view === 'hasil' ? 'Hanya hasil terbaru dari setiap proyek.' : 'Semua cerita Anda, di satu tempat.';
   const activeTab = (view === 'konten' || view === 'target') ? 'youtube' : view === 'gaya' ? 'aset' : view;
   document.querySelectorAll('[data-tab]').forEach(a => { a.classList.toggle('active', a.dataset.tab === activeTab); if (a.dataset.tab === activeTab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (view !== 'gaya') { gayaPreviewCtrl?.setActive(false); gayaMapCtrl?.dispose(); gayaMapCtrl = null; for (const c of gayaExtraCtrls) c?.dispose?.(); gayaExtraCtrls = []; }
+  if (view === 'tts') { ensureTtsView(); return; }
   if (view === 'aset') { ensureAssetsView(); return; }
   if (view === 'youtube') { ensureYouTubeView(); return; }
   if (view === 'konten') { ensureKontenView(); return; }
@@ -97,7 +103,7 @@ function parseHash() {
 }
 function setView() {
   const { tab, params } = parseHash();
-  view = ['studio', 'jadwal', 'hasil', 'aset', 'youtube', 'konten', 'target', 'gaya'].includes(tab) ? tab : 'studio';
+  view = ['studio', 'tts', 'jadwal', 'hasil', 'aset', 'youtube', 'konten', 'target', 'gaya'].includes(tab) ? tab : 'studio';
   if (view === 'konten') {
     const nextChannel = params.get('channel');
     if (nextChannel && nextChannel !== kontenChannelId) {
@@ -127,11 +133,130 @@ function setView() {
   }
   render();
 }
+let ttsSpeakersLoaded = false, ttsObjectUrl = null, ttsEtaTimer = null, ttsEtaSeq = 0;
+function formatEtaSec(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  if (s >= 60) {
+    const m = Math.floor(s / 60), r = Math.round(s % 60);
+    return `${m}m ${r}d`;
+  }
+  return `${s.toFixed(1)}d`;
+}
+async function updateTtsEtaPreview() {
+  const preview = $('tts-eta-preview');
+  if (!preview) return;
+  const len = $('tts-text')?.value.trim().length ?? 0;
+  if (!len) { preview.textContent = ''; return; }
+  const seq = ++ttsEtaSeq;
+  try {
+    const data = await api(`/api/tts/eta?chars=${encodeURIComponent(len)}`);
+    if (seq !== ttsEtaSeq) return;
+    const basis = data.samples > 0 ? `rata-rata ${data.samples} proses` : 'estimasi awal';
+    preview.textContent = `Estimasi waktu: ~${formatEtaSec(data.etaSeconds)} (${basis})`;
+  } catch { }
+}
+async function ensureTtsView() {
+  if (!ttsSpeakersLoaded) {
+    ttsSpeakersLoaded = true;
+    try {
+      const data = await api('/api/tts/speakers');
+      const select = $('tts-speaker');
+      if (select && Array.isArray(data.speakers) && data.speakers.length) {
+        select.innerHTML = data.speakers.map(spk => {
+          const val = typeof spk === 'object' ? String(spk.id) : String(spk);
+          const label = typeof spk === 'object' ? (spk.label || `${spk.name} (ID ${spk.id})`) : String(spk);
+          return `<option value="${esc(val)}"${val === String(data.defaultSpeaker) ? ' selected' : ''}>${esc(label)}</option>`;
+        }).join('');
+      }
+    } catch { }
+  }
+  updateTtsEtaPreview();
+}
+$('tts-text')?.addEventListener('input', () => {
+  if ($('tts-char-count')) $('tts-char-count').textContent = `${$('tts-text').value.length}/5000`;
+  clearTimeout(ttsEtaTimer);
+  ttsEtaTimer = setTimeout(updateTtsEtaPreview, 250);
+});
+$('tts-form')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const errBox = $('tts-error'), btn = $('tts-generate'), resultBox = $('tts-result');
+  const progressBox = $('tts-progress'), progressLabel = $('tts-progress-label'), progressTime = $('tts-progress-time'), progressBar = $('tts-progress-bar');
+  const text = $('tts-text').value.trim();
+  errBox.hidden = true;
+  if (!text) {
+    errBox.textContent = 'Masukkan teks terlebih dahulu.';
+    errBox.hidden = false;
+    return;
+  }
+  btn.disabled = true;
+  const origLabel = btn.textContent;
+  btn.textContent = 'Membuat suara…';
+  let etaSeconds = Math.max(2, 3 + text.length * 0.04);
+  try {
+    const etaData = await api(`/api/tts/eta?chars=${encodeURIComponent(text.length)}`);
+    if (Number.isFinite(etaData.etaSeconds) && etaData.etaSeconds > 0) etaSeconds = etaData.etaSeconds;
+  } catch { }
+  const startedAt = Date.now();
+  progressBox.hidden = false;
+  const renderEta = () => {
+    const elapsed = (Date.now() - startedAt) / 1000;
+    const remaining = etaSeconds - elapsed;
+    const pct = Math.min(95, (elapsed / Math.max(etaSeconds, 0.5)) * 100);
+    progressBar.value = pct;
+    if (remaining > 0.2) {
+      progressLabel.textContent = `Memproses suara… (${formatEtaSec(elapsed)} / ~${formatEtaSec(etaSeconds)})`;
+      progressTime.textContent = `ETA ${formatEtaSec(remaining)}`;
+    } else {
+      progressLabel.textContent = `Hampir selesai… (${formatEtaSec(elapsed)}, estimasi awal ~${formatEtaSec(etaSeconds)})`;
+      progressTime.textContent = 'Sebentar lagi';
+    }
+  };
+  renderEta();
+  const tickId = setInterval(renderEta, 200);
+  try {
+    const res = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        speaker: $('tts-speaker').value,
+      }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `Permintaan gagal (${res.status}).`);
+    }
+    const blob = await res.blob();
+    if (ttsObjectUrl) URL.revokeObjectURL(ttsObjectUrl);
+    ttsObjectUrl = URL.createObjectURL(blob);
+    $('tts-audio').src = ttsObjectUrl;
+    $('tts-download').href = ttsObjectUrl;
+    const speaker = res.headers.get('X-TTS-Speaker') || $('tts-speaker').value;
+    const dur = Number(res.headers.get('X-Audio-Duration'));
+    const procSec = Number(res.headers.get('X-Process-Seconds'));
+    const durLabel = Number.isFinite(dur) && dur > 0 ? `${dur.toFixed(2)} detik · ` : '';
+    const procLabel = Number.isFinite(procSec) && procSec > 0 ? ` · proses ${formatEtaSec(procSec)}` : '';
+    const sizeKb = (blob.size / 1024).toFixed(0);
+    $('tts-meta').textContent = `${durLabel}Speaker: ${speaker} · ${sizeKb} KB${procLabel} (sementara)`;
+    progressBar.value = 100;
+    resultBox.hidden = false;
+    toast('Suara NC-TTS berhasil dibuat.');
+    updateTtsEtaPreview();
+  } catch (error) {
+    errBox.textContent = error.message;
+    errBox.hidden = false;
+  } finally {
+    clearInterval(tickId);
+    progressBox.hidden = true;
+    btn.disabled = false;
+    btn.textContent = origLabel;
+  }
+});
 window.addEventListener('hashchange', setView); setView();
 function updateElapsed() { document.querySelectorAll('[data-elapsed]').forEach(el => { const start = Date.parse(el.dataset.elapsed); if (!Number.isFinite(start)) return; const seconds = Math.max(0, Math.floor((Date.now() - start) / 1000)); el.textContent = `Berjalan ${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`; }); } setInterval(updateElapsed, 1000);
 $('title').addEventListener('input', () => $('char-count').textContent = `${$('title').value.length}/200`);
 $('style').addEventListener('change', () => { const chosen = state?.styles?.find(s => s.id === $('style').value); $('style-hint').textContent = chosen?.description || 'Gaya baru ditambahkan sebagai folder di styles/.'; });
-$('create-form').addEventListener('submit', async event => { event.preventDefault(); $('form-error').hidden = true; $('submit-button').disabled = true; try { const resolution = document.querySelector('input[name=resolution]:checked')?.value; await api('/api/jobs', 'POST', { title: $('title').value, scheduledAt: null, timeoutSeconds: Number($('timeout-minutes').value) * 60, notes: $('notes').value, agent: $('agent').value, style: $('style').value || undefined, skill: $('skill').value || undefined, audio: $('audio').value, resolution }); $('audio').value = 'elevenlabs'; $('title').value = ''; $('notes').value = ''; $('char-count').textContent = '0/200'; toast('Video masuk antrean produksi.'); applyState(await api('/api/state')); } catch (error) { $('form-error').textContent = error.message; $('form-error').hidden = false; } finally { $('submit-button').disabled = false; } });
+$('create-form').addEventListener('submit', async event => { event.preventDefault(); $('form-error').hidden = true; $('submit-button').disabled = true; try { const resolution = document.querySelector('input[name=resolution]:checked')?.value; await api('/api/jobs', 'POST', { title: $('title').value, scheduledAt: null, timeoutSeconds: Number($('timeout-minutes').value) * 60, notes: $('notes').value, agent: $('agent').value, style: $('style').value || undefined, skill: $('skill').value || undefined, audio: $('audio').value, resolution }); $('audio').value = 'nc-tts:0'; $('title').value = ''; $('notes').value = ''; $('char-count').textContent = '0/200'; toast('Video masuk antrean produksi.'); applyState(await api('/api/state')); } catch (error) { $('form-error').textContent = error.message; $('form-error').hidden = false; } finally { $('submit-button').disabled = false; } });
 function openSchedule(id) { const job = state.jobs.find(j => j.id === id); if (!job) return; editingId = id; const values = wibFields(job.scheduledAt ?? Date.now() + 3600000); $('edit-title').textContent = job.title; $('edit-date').value = values.date; $('edit-date').min = wibFields(Date.now()).date; $('edit-time').value = values.time; $('edit-error').hidden = true; $('schedule-dialog').showModal(); }
 $('edit-form').addEventListener('submit', async event => { event.preventDefault(); const button = event.submitter ?? event.currentTarget.querySelector('button[type=submit]'); button.disabled = true; try { await api(`/api/jobs/${editingId}`, 'PATCH', { scheduledAt: scheduleISO($('edit-date').value, $('edit-time').value) }); $('schedule-dialog').close(); toast('Jadwal diperbarui.'); applyState(await api('/api/state')); } catch (error) { $('edit-error').textContent = error.message; $('edit-error').hidden = false; } finally { button.disabled = false; } });
 $('cancel-job').addEventListener('click', async () => { try { await api(`/api/jobs/${editingId}`, 'DELETE', {}); $('schedule-dialog').close(); toast('Jadwal dibatalkan.'); applyState(await api('/api/state')); } catch (error) { $('edit-error').textContent = error.message; $('edit-error').hidden = false; } });
@@ -151,7 +276,13 @@ function renderYouTubeUploadBox(result) {
   }
   return `<section class="yt-upload-box"><h3>Upload ke YouTube <span class="badge badge-completed">Langsung Public</span></h3><form id="yt-upload-form" data-project-id="${esc(result.id)}"><div class="yt-upload-row"><label for="yt-upload-channel">Channel tujuan</label><select id="yt-upload-channel" name="channelId" required>${accounts.map(a => `<option value="${esc(a.id)}">${esc(a.title)}${a.handle ? ` (${esc(a.handle)})` : ''}</option>`).join('')}</select></div><div class="yt-upload-row"><label for="yt-upload-title">Judul</label><input id="yt-upload-title" name="title" type="text" maxlength="100" required value="${esc(defaultTitle)}"></div><div class="yt-upload-row"><label for="yt-upload-desc">Deskripsi</label><textarea id="yt-upload-desc" name="description" rows="4" maxlength="5000">${esc(defaultDesc)}</textarea></div>${hasThumb ? `<label class="yt-upload-check"><input type="checkbox" id="yt-upload-thumb" name="includeThumbnail" checked><span>Upload <code>thumbnail.png</code> juga</span></label>` : ''}<p id="yt-upload-error" class="form-error" role="alert" hidden></p><div class="yt-upload-actions"><button type="submit" id="yt-upload-submit" class="button button-primary">Upload Public ke YouTube</button></div></form><div id="yt-upload-history"></div></section>`;
 }
-function openResult(id) { const result = state.results.find(r => r.id === id); if (!result) return; $('result-title').textContent = result.title; const files = { 'video.mp4': 'Video MP4', 'narasi.wav': 'Narasi', 'musik.wav': 'Musik', 'audio-final.wav': 'Audio final', 'pra-produksi.json': 'Pra-produksi JSON', 'thumbnail.png': 'Thumbnail PNG', 'naskah.json': 'Naskah JSON', 'subtitle.srt': 'Transkrip audio', 'laporan-aset.txt': 'Laporan aset' }; $('result-content').innerHTML = `<video controls playsinline preload="metadata" ${result.poster ? `poster="${media(id, 'poster.png')}"` : ''}><source src="${media(id, 'video.mp4')}" type="video/mp4"></video><div class="result-meta"><span>${result.duration ? result.duration.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' detik · ' : ''}${result.resolution ? esc(result.resolution) + ' · ' : ''}${(result.size / 1048576).toFixed(1)} MB</span><span>Hasil terbaru</span></div>${renderYouTubeUploadBox(result)}${result.caption ? `<h3>Caption &amp; kredit</h3><p class="thumbnail-prompt" style="white-space:pre-wrap;max-height:220px;overflow:auto">${esc(result.caption)}</p><button type="button" class="row-action" data-copy-caption="${esc(id)}">Salin caption</button>` : ''}${result.promptThumbnail ? `<h3>Prompt thumbnail</h3><p class="thumbnail-prompt">${esc(result.promptThumbnail)}</p><button type="button" class="row-action" data-copy-prompt="${esc(id)}">Salin prompt</button>` : ''}<h3>Unduh berkas proyek</h3><div class="download-grid">${result.files.map(name => `<a class="download-link" href="${media(id, name, true)}" download="${esc(name === 'video.mp4' ? `${id}.mp4` : `${id}-${name}`)}">${icon('download')}${files[name]}</a>`).join('')}</div><p class="result-path">Folder proyek: hasil/${esc(id)}/</p>`; $('result-dialog').showModal(); api(`/api/projects/${encodeURIComponent(id)}/youtube-uploads`).then(d => renderYouTubeUploadHistory(d.uploads)).catch(() => { }); }
+function renderUpgradeAudioBox(result) {
+  if (!result.upgrade || result.audio === 'elevenlabs') return '';
+  const currentAudio = audioLabels[result.audio] ?? result.audio ?? 'non-ElevenLabs';
+  const chars = Number(result.upgrade.characters ?? 0).toLocaleString('id-ID');
+  return `<section class="attention-card upgrade-audio-box"><h3>Upgrade audio ke ElevenLabs</h3><p>Video ini memakai <strong>${esc(currentAudio)}</strong> (${chars} karakter). Anda dapat mengganti narasinya ke ElevenLabs lalu merender ulang video dari kode proyek.</p><button type="button" class="button button-primary" data-upgrade-audio="${esc(result.id)}">Upgrade audio</button></section>`;
+}
+function openResult(id) { const result = state.results.find(r => r.id === id); if (!result) return; $('result-title').textContent = result.title; const files = { 'video.mp4': 'Video MP4', 'short.mp4': 'Cuplikan Short MP4', 'narasi.wav': 'Narasi', 'musik.wav': 'Musik', 'audio-final.wav': 'Audio final', 'pra-produksi.json': 'Pra-produksi JSON', 'thumbnail.png': 'Thumbnail PNG', 'naskah.json': 'Naskah JSON', 'subtitle.srt': 'Transkrip audio', 'laporan-aset.txt': 'Laporan aset' }; const hasShort = (result.files ?? []).includes('short.mp4'); const shortSection = hasShort ? `<div class="result-short-section"><h3>Preview cuplikan Short (9:16)</h3><video class="result-short-video" controls playsinline preload="metadata"><source src="${media(id, 'short.mp4')}" type="video/mp4"></video></div>` : ''; $('result-content').innerHTML = `<video controls playsinline preload="metadata" ${result.poster ? `poster="${media(id, 'poster.png')}"` : ''}><source src="${media(id, 'video.mp4')}" type="video/mp4"></video><div class="result-meta"><span>${result.duration ? result.duration.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' detik · ' : ''}${result.resolution ? esc(result.resolution) + ' · ' : ''}${(result.size / 1048576).toFixed(1)} MB</span><span>Hasil terbaru</span></div>${shortSection}${renderUpgradeAudioBox(result)}${renderYouTubeUploadBox(result)}${result.caption ? `<h3>Caption &amp; kredit</h3><p class="thumbnail-prompt" style="white-space:pre-wrap;max-height:220px;overflow:auto">${esc(result.caption)}</p><button type="button" class="row-action" data-copy-caption="${esc(id)}">Salin caption</button>` : ''}${result.promptThumbnail ? `<h3>Prompt thumbnail</h3><p class="thumbnail-prompt">${esc(result.promptThumbnail)}</p><button type="button" class="row-action" data-copy-prompt="${esc(id)}">Salin prompt</button>` : ''}<h3>Unduh berkas proyek</h3><div class="download-grid">${result.files.map(name => `<a class="download-link" href="${media(id, name, true)}" download="${esc(name === 'video.mp4' ? `${id}.mp4` : `${id}-${name}`)}">${icon('download')}${files[name] ?? esc(name)}</a>`).join('')}</div><p class="result-path">Folder proyek: hasil/${esc(id)}/</p>`; $('result-dialog').showModal(); api(`/api/projects/${encodeURIComponent(id)}/youtube-uploads`).then(d => renderYouTubeUploadHistory(d.uploads)).catch(() => { }); }
 $('result-dialog').addEventListener('close', () => { const video = $('result-content').querySelector('video'); video?.pause(); $('result-content').innerHTML = ''; });
 $('result-content').addEventListener('click', event => { if (event.target.closest('[data-close-result-link]')) $('result-dialog').close(); });
 $('result-content').addEventListener('submit', async event => {
@@ -187,7 +318,22 @@ $('result-content').addEventListener('submit', async event => {
   }
 });
 document.addEventListener('click', async event => {
-  const button = event.target.closest('button'); if (!button) return; if (button.dataset.close) $(button.dataset.close).close(); else if (button.dataset.copyCaption) { try { await navigator.clipboard.writeText(state.results.find(r => r.id === button.dataset.copyCaption)?.caption ?? ''); toast('Caption dan kredit disalin.'); } catch { toast('Caption belum dapat disalin. Pilih teksnya lalu salin manual.', true); } } else if (button.dataset.copyPrompt) { try { await navigator.clipboard.writeText(state.results.find(r => r.id === button.dataset.copyPrompt)?.promptThumbnail ?? ''); toast('Prompt thumbnail disalin.'); } catch { toast('Prompt belum dapat disalin. Pilih teksnya lalu salin manual.', true); } } else if (button.dataset.result) openResult(button.dataset.result); else if (button.dataset.edit) openSchedule(button.dataset.edit); else if (button.dataset.stop) { button.disabled = true; try { await api(`/api/jobs/${button.dataset.stop}/stop`, 'POST', { force: button.dataset.force === 'true' }); toast('Permintaan Stop dikirim.'); applyState(await api('/api/state')); } catch (error) { toast(error.message, true); } finally { button.disabled = false; } } else if (button.dataset.removeProject) {
+  const button = event.target.closest('button'); if (!button) return; if (button.dataset.close) $(button.dataset.close).close(); else if (button.dataset.upgradeAudio) {
+    const id = button.dataset.upgradeAudio;
+    const result = state.results.find(r => r.id === id);
+    const chars = Number(result?.upgrade?.characters ?? 0).toLocaleString('id-ID');
+    if (!window.confirm(`Upgrade audio “${result?.title ?? id}” ke ElevenLabs (${chars} karakter, memakai kuota ElevenLabs) dan render ulang videonya?`)) return;
+    button.disabled = true;
+    try {
+      await api(`/api/projects/${encodeURIComponent(id)}/upgrade-audio`, 'POST', {});
+      $('result-dialog').close();
+      toast('Upgrade audio masuk antrean produksi.');
+      applyState(await api('/api/state'));
+    } catch (error) {
+      toast(error.message, true);
+      button.disabled = false;
+    }
+  } else if (button.dataset.copyCaption) { try { await navigator.clipboard.writeText(state.results.find(r => r.id === button.dataset.copyCaption)?.caption ?? ''); toast('Caption dan kredit disalin.'); } catch { toast('Caption belum dapat disalin. Pilih teksnya lalu salin manual.', true); } } else if (button.dataset.copyPrompt) { try { await navigator.clipboard.writeText(state.results.find(r => r.id === button.dataset.copyPrompt)?.promptThumbnail ?? ''); toast('Prompt thumbnail disalin.'); } catch { toast('Prompt belum dapat disalin. Pilih teksnya lalu salin manual.', true); } } else if (button.dataset.result) openResult(button.dataset.result); else if (button.dataset.edit) openSchedule(button.dataset.edit); else if (button.dataset.stop) { button.disabled = true; try { await api(`/api/jobs/${button.dataset.stop}/stop`, 'POST', { force: button.dataset.force === 'true' }); toast('Permintaan Stop dikirim.'); applyState(await api('/api/state')); } catch (error) { toast(error.message, true); } finally { button.disabled = false; } } else if (button.dataset.removeProject) {
     const id = button.dataset.removeProject, project = state.results.find(p => p.id === id) ?? state.jobs.find(p => p.projectId === id) ?? state.active;
     if (!window.confirm(`Hapus proyek “${project?.title ?? id}” beserta seluruh video, audio, naskah, kode, dan cache-nya? Proses yang berjalan akan dihentikan.`)) return;
     button.disabled = true;
@@ -355,7 +501,7 @@ document.addEventListener('click', async event => {
   }
 });
 
-const audioLabels = { local: 'Lokal', edge: 'Edge TTS', elevenlabs: 'ElevenLabs' };
+const audioLabels = { 'nc-tts': 'NC-TTS (ID 0)', 'nc-tts:0': 'NC-TTS — yudi (ID 0)', 'nc-tts:1': 'NC-TTS — id2 (ID 1)', 'nc-tts:2': 'NC-TTS — id3 (ID 2)', edge: 'Edge TTS', elevenlabs: 'ElevenLabs' };
 function productionBadge(status, label) {
   const tone = status === 'completed' ? 'completed' : ['running', 'stopping'].includes(status) ? 'running' : ['queued', 'scheduled'].includes(status) ? 'scheduled' : ['failed', 'interrupted', 'stopped', 'timed_out'].includes(status) ? 'failed' : 'queued';
   return badge(tone, label);
@@ -372,7 +518,7 @@ function renderKonten(data) {
   $('konten-count').textContent = `${items.length} konten`;
   const body = $('konten-body');
   if (!items.length) {
-    body.innerHTML = `<tr><td colspan="5" class="empty-table">${icon('film')}Belum ada daftar konten untuk channel ini. Klik “+ Tambah konten” untuk mulai merencanakan.</td></tr>`;
+    body.innerHTML = `<tr><td colspan="6" class="empty-table">${icon('film')}Belum ada daftar konten untuk channel ini. Klik “+ Tambah konten” untuk mulai merencanakan.</td></tr>`;
     return;
   }
   body.innerHTML = items.map(item => {
@@ -380,28 +526,39 @@ function renderKonten(data) {
     const styleName = state?.styles?.find(s => s.id === item.style)?.name ?? item.style;
     const agentLabel = state?.agents?.[item.agent] ?? item.agent;
     const vars = [agentLabel, skillName, styleName, audioLabels[item.audio] ?? item.audio, item.resolution].filter(Boolean);
-    const pubCell = item.publishStatus === 'published'
-      ? `<div class="konten-pub-cell">${badge('completed', item.publishLabel)}${item.publishedUrl ? `<a href="${esc(item.publishedUrl)}" target="_blank" rel="noopener noreferrer" class="konten-pub-link">Lihat di YouTube</a>` : ''}</div>`
+    const mainPubCell = item.publishStatus === 'published'
+      ? `<div class="konten-pub-cell">${badge('completed', item.publishLabel)}${item.publishedUrl ? `<a href="${esc(item.publishedUrl)}" target="_blank" rel="noopener noreferrer" class="konten-pub-link">Lihat video</a>` : ''}</div>`
       : badge('queued', item.publishLabel);
+    const shortPubCell = item.shortPublishStatus === 'published'
+      ? `<div class="konten-pub-cell">${badge('completed', item.shortPublishLabel)}${item.shortPublishedUrl ? `<a href="${esc(item.shortPublishedUrl)}" target="_blank" rel="noopener noreferrer" class="konten-pub-link">Lihat Short</a>` : ''}</div>`
+      : item.hasShort
+        ? badge('scheduled', 'Siap')
+        : item.hasResult
+          ? badge('queued', 'Belum dibuat')
+          : badge('queued', '—');
     const canProduce = ['draft', 'failed', 'interrupted', 'stopped', 'timed_out'].includes(item.productionStatus);
     const primaryAction = item.hasResult
       ? `<button type="button" class="row-action" data-result="${esc(item.projectId)}">Buka hasil</button>`
       : canProduce
         ? `<button type="button" class="row-action" data-konten-produce="${esc(item.id)}">Buat video</button>`
         : '';
+    const shortAction = item.hasResult && item.shortPublishStatus !== 'published'
+      ? `<button type="button" class="row-action" data-upload-short="${esc(item.projectId)}" data-short-channel="${esc(item.channelId)}" data-short-title="${esc(item.title)}" data-short-main-url="${esc(item.publishedUrl ?? '')}">Upload cuplikan</button>`
+      : '';
     return `<tr>
    <td><div class="project-name">${esc(item.title)}</div>${item.notes ? `<div class="project-subline">${esc(item.notes)}</div>` : ''}</td>
    <td><div class="konten-vars">${vars.map(v => `<span class="konten-var-chip">${esc(v)}</span>`).join('')}</div></td>
    <td>${productionBadge(item.productionStatus, item.productionLabel)}</td>
-   <td>${pubCell}</td>
-   <td><div class="job-actions">${primaryAction}<button type="button" class="row-action row-action-danger" data-konten-remove="${esc(item.id)}">Hapus</button></div></td>
+   <td>${mainPubCell}</td>
+   <td>${shortPubCell}</td>
+   <td><div class="job-actions">${primaryAction}${shortAction}<button type="button" class="row-action row-action-danger" data-konten-remove="${esc(item.id)}">Hapus</button></div></td>
   </tr>`;
   }).join('');
 }
 async function loadKonten({ force = false } = {}) {
   if (!kontenChannelId) {
     $('konten-channel-info').innerHTML = '<h2>Channel tidak dipilih</h2>';
-    $('konten-body').innerHTML = `<tr><td colspan="5" class="empty-table">Pilih channel dari halaman <a href="#youtube">YouTube</a> terlebih dahulu.</td></tr>`;
+    $('konten-body').innerHTML = `<tr><td colspan="6" class="empty-table">Pilih channel dari halaman <a href="#youtube">YouTube</a> terlebih dahulu.</td></tr>`;
     return;
   }
   if (kontenData && kontenData.channel?.id === kontenChannelId && !force) return;
@@ -409,7 +566,7 @@ async function loadKonten({ force = false } = {}) {
     const data = await api(`/api/youtube/accounts/${encodeURIComponent(kontenChannelId)}/content`);
     renderKonten(data);
   } catch (error) {
-    $('konten-body').innerHTML = `<tr><td colspan="5" class="empty-table">${esc(error.message)}</td></tr>`;
+    $('konten-body').innerHTML = `<tr><td colspan="6" class="empty-table">${esc(error.message)}</td></tr>`;
   }
 }
 function ensureKontenView() {
@@ -529,6 +686,29 @@ document.addEventListener('click', async event => {
     } catch (error) {
       toast(error.message, true);
       produceBtn.disabled = false;
+    }
+    return;
+  }
+  const uploadShortBtn = event.target.closest('[data-upload-short]');
+  if (uploadShortBtn) {
+    const projectId = uploadShortBtn.dataset.uploadShort;
+    const channelId = uploadShortBtn.dataset.shortChannel;
+    const title = uploadShortBtn.dataset.shortTitle || projectId;
+    const mainVideoUrl = uploadShortBtn.dataset.shortMainUrl || null;
+    const origText = uploadShortBtn.textContent;
+    uploadShortBtn.disabled = true;
+    uploadShortBtn.textContent = 'Mengupload…';
+    try {
+      const data = await api(`/api/projects/${encodeURIComponent(projectId)}/youtube-upload-short`, 'POST', {
+        channelId, title, mainVideoUrl
+      });
+      toast(`Cuplikan Short berhasil diupload: “${data.upload?.title ?? title}”.`);
+      if (kontenChannelId) await loadKonten({ force: true });
+      if (jadwalData) await loadJadwal({ force: true });
+    } catch (error) {
+      toast(error.message, true);
+      uploadShortBtn.disabled = false;
+      uploadShortBtn.textContent = origText;
     }
     return;
   }
@@ -716,11 +896,12 @@ function renderJadwal(data) {
   if (!channels.length) {
     grid.innerHTML = `<div class="yt-empty">${icon('film')}<h3>Belum ada channel YouTube</h3><p>Hubungkan channel di halaman <a href="#youtube">YouTube</a> agar ringkasan jadwal tampil di sini.</p></div>`;
   } else {
-    grid.innerHTML = channels.map(({ channel: ch, target: t, stats: s, automation: a }) => {
+    grid.innerHTML = channels.map(({ channel: ch, target: t, stats: s, automation: a, shortItems = [] }) => {
       const initials = String(ch.title || 'YT').trim().slice(0, 2).toUpperCase();
       const schedTone = a.scheduleState === 'active' ? 'completed' : a.scheduleState === 'paused_failures' ? 'failed' : a.scheduleState === 'paused_empty_stock' ? 'scheduled' : 'queued';
       const prodTone = a.produceState === 'active' ? 'running' : a.produceState === 'sufficient' ? 'completed' : a.produceState === 'paused_failures' ? 'failed' : a.produceState === 'paused_no_draft' ? 'scheduled' : 'queued';
       const slotsText = t.postTimes?.length ? t.postTimes.map(tm => `${tm} WIB`).join(' · ') : 'Tidak ada slot aktif';
+      const shortReady = s.shortReadyCount ?? shortItems.filter(si => si.hasShort && si.shortPublishStatus !== 'published').length;
       return `<article class="jadwal-ch-card">
     <div class="jadwal-ch-head">
      ${ch.avatar ? `<img class="yt-avatar" src="${esc(ch.avatar)}" alt="${esc(ch.title)}" referrerpolicy="no-referrer">` : `<span class="yt-avatar yt-avatar-fallback" aria-hidden="true">${esc(initials)}</span>`}
@@ -731,6 +912,7 @@ function renderJadwal(data) {
     </div>
     <div class="jadwal-ch-metrics">
      <div><span class="eyebrow">STOK SIAP</span><strong>${s.readyCount} / ${t.minReadyStock}</strong></div>
+     <div><span class="eyebrow">STOK SHORT</span><strong>${shortReady}</strong></div>
      <div><span class="eyebrow">HARI INI</span><strong>${s.publishedToday} / ${t.dailyTarget}</strong></div>
      <div><span class="eyebrow">DRAFT / PROSES</span><strong>${s.draftCount} / ${s.inProgressCount}</strong></div>
     </div>

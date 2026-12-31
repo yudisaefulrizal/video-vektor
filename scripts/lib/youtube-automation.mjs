@@ -3,6 +3,8 @@ import { MAX_FAILED_JOBS } from './studio-store.mjs';
 import { openStudioDb, studioDbPath, withTransaction } from './studio-db.mjs';
 
 const SLOT_WINDOW_MINUTES = 5;
+export const SHORT_UPLOAD_DELAY_MS = 2 * 60e3;
+const SHORT_UPLOAD_MAX_AGE_MS = 60 * 60e3;
 const MAX_LOGS = 200;
 const strOrNull = v => (v === undefined || v === null) ? null : String(v);
 const rowToLog = row => ({
@@ -75,7 +77,7 @@ export function evaluateAutomation({ account, target, stats, failedCount = 0, ma
     produceState,
     produceLabel,
     produceNote: produceState === 'paused_failures'
-      ? `Auto-produksi dihentikan sementara karena ada ${failedCount} antrean gagal (batas maksimal ${maxFailedJobs}). Sistem mencoba lanjutkan 1 proses gagal otomatis tiap 3 jam. Jadwal upload tetap berjalan selama stok masih tersedia.`
+      ? `Auto-produksi dihentikan sementara karena ada ${failedCount} antrean gagal (batas maksimal ${maxFailedJobs}). Sistem mencoba lanjutkan 1 proses gagal otomatis tiap 1 jam. Jadwal upload tetap berjalan selama stok masih tersedia.`
       : produceState === 'paused_no_draft'
         ? 'Stok di bawah minimal, tetapi tidak ada daftar konten yang belum diproduksi.'
         : null
@@ -118,6 +120,9 @@ export class YouTubeAutomation {
     }
     const logs = this.db.prepare('SELECT * FROM youtube_automation_logs ORDER BY id DESC LIMIT ?').all(MAX_LOGS).map(rowToLog);
     this.state = { lastSlots, logs, lastStates };
+    this.shortAttempts = new Map();
+    this.shortBuildAttempts = new Map();
+    this.shortBuilding = false;
     this.timer = null;
     this.running = false;
   }
@@ -200,18 +205,45 @@ export class YouTubeAutomation {
   }
   overview() {
     const failure = this.failureStatus();
+    const nowMs = this.now();
     const channels = (this.youtube.accounts ?? []).map(raw => {
       const account = this.youtube.publicAccount({ ...raw });
       const target = this.targets.get(raw.id);
       const stats = this.targets.stats(raw.id, { content: this.content, store: this.store, uploader: this.uploader });
       const automation = evaluateAutomation({ account, target, stats, ...failure });
-      return { channel: account, target, stats, automation };
+      const items = this.content.listForChannel(raw.id, { store: this.store, uploader: this.uploader });
+      const shortReadyCount = items.filter(i => i.hasShort && i.shortPublishStatus !== 'published').length;
+      const shortItems = items
+        .filter(i => i.publishStatus === 'published' || i.hasShort)
+        .map(i => {
+          const mainAt = i.publishedAt ? Date.parse(i.publishedAt) : 0;
+          const dueAt = i.publishStatus === 'published' && i.shortPublishStatus !== 'published' && mainAt && nowMs - mainAt <= SHORT_UPLOAD_MAX_AGE_MS
+            ? new Date(mainAt + SHORT_UPLOAD_DELAY_MS).toISOString()
+            : null;
+          return {
+            id: i.id,
+            title: i.title,
+            projectId: i.projectId,
+            hasShort: i.hasShort,
+            publishStatus: i.publishStatus,
+            publishedAt: i.publishedAt,
+            publishedUrl: i.publishedUrl,
+            shortPublishStatus: i.shortPublishStatus,
+            shortPublishLabel: i.shortPublishLabel,
+            shortPublishedUrl: i.shortPublishedUrl,
+            shortPublishedAt: i.shortPublishedAt,
+            shortDueAt: dueAt
+          };
+        })
+        .sort((a, b) => String(b.shortPublishedAt ?? b.publishedAt ?? '').localeCompare(String(a.shortPublishedAt ?? a.publishedAt ?? '')))
+        .slice(0, 6);
+      return { channel: account, target, stats: { ...stats, shortReadyCount }, automation, shortItems };
     });
     return {
       ...failure,
       channels,
       logs: this.state.logs.slice(0, 100),
-      updatedAt: new Date(this.now()).toISOString()
+      updatedAt: new Date(nowMs).toISOString()
     };
   }
   statusFor(channelId) {
@@ -327,7 +359,84 @@ export class YouTubeAutomation {
             console.error(`Auto-publis ${channelId}:`, err.message);
           }
         }
+
+        // 3. Auto-upload Short: 2 minutes after main video upload, capped at target.dailyTarget per day (WIB)
+        if (target.autoPublish && account.status === 'active' && target.dailyTarget > 0 && typeof this.uploader?.uploadProjectShort === 'function') {
+          const channelItems = this.content.listForChannel(channelId, { store: this.store, uploader: this.uploader });
+          let shortPublishedToday = channelItems.filter(i =>
+            i.shortPublishStatus === 'published' &&
+            i.shortPublishedAt &&
+            wibParts(Date.parse(i.shortPublishedAt)).dateKey === dateKey
+          ).length;
+          const nowMs = this.now();
+          for (const item of channelItems) {
+            if (shortPublishedToday >= target.dailyTarget) break;
+            if (item.publishStatus !== 'published' || item.shortPublishStatus === 'published' || !item.projectId || !item.publishedAt) continue;
+            const mainAt = Date.parse(item.publishedAt);
+            if (!Number.isFinite(mainAt)) continue;
+            const elapsed = nowMs - mainAt;
+            if (elapsed < SHORT_UPLOAD_DELAY_MS || elapsed > SHORT_UPLOAD_MAX_AGE_MS) continue;
+            const attemptKey = `${channelId}|${item.projectId}`;
+            const tries = this.shortAttempts.get(attemptKey) ?? 0;
+            if (tries >= 2) continue;
+            this.shortAttempts.set(attemptKey, tries + 1);
+            try {
+              const shortUpload = await this.uploader.uploadProjectShort({
+                projectId: item.projectId,
+                channelId,
+                title: item.title,
+                mainVideoUrl: item.publishedUrl,
+                privacyStatus: 'public'
+              });
+              this.shortAttempts.delete(attemptKey);
+              shortPublishedToday++;
+              this.addLog({ level: 'success', category: 'publis', channelId, channelTitle: account.title, message: `Auto-upload cuplikan Short berhasil (2 menit setelah video utama): “${shortUpload.title}”.`, url: shortUpload.url });
+              published.push({ channelId, itemId: item.id, videoId: shortUpload.videoId, kind: 'short' });
+            } catch (err) {
+              this.addLog({ level: 'error', category: 'publis', channelId, channelTitle: account.title, message: `Auto-upload cuplikan Short gagal (“${item.title}”): ${err.message}` });
+              console.error(`Auto-upload Short ${channelId}/${item.projectId}:`, err.message);
+            }
+          }
+        }
       }
+      // 4. Auto-build Short stock: one finished video at a time, only when no main production job is active
+      const mainBusy = Boolean(
+        this.store?.jobs?.some(j => ['running', 'stopping'].includes(j.state)) ||
+        this.store?.locked?.()
+      );
+      if (!mainBusy && !this.shortBuilding && typeof this.uploader?.ensureProjectShort === 'function') {
+        let builtOne = false;
+        for (const raw of accounts) {
+          if (builtOne) break;
+          const channelId = raw.id;
+          const account = this.youtube.publicAccount({ ...raw });
+          const target = this.targets.get(channelId);
+          if (!target.enabled) continue;
+          const channelItems = this.content.listForChannel(channelId, { store: this.store, uploader: this.uploader });
+          const nextForShort = channelItems.find(i =>
+            i.hasResult &&
+            !i.hasShort &&
+            i.projectId &&
+            (this.shortBuildAttempts.get(i.projectId) ?? 0) < 2
+          );
+          if (!nextForShort) continue;
+          builtOne = true;
+          this.shortBuilding = true;
+          this.shortBuildAttempts.set(nextForShort.projectId, (this.shortBuildAttempts.get(nextForShort.projectId) ?? 0) + 1);
+          try {
+            await this.uploader.ensureProjectShort(nextForShort.projectId);
+            this.shortBuildAttempts.delete(nextForShort.projectId);
+            this.addLog({ level: 'success', category: 'produksi', channelId, channelTitle: account.title, message: `Stok cuplikan Short selesai dibuat: “${nextForShort.title}”.` });
+            produced.push({ channelId, itemId: nextForShort.id, kind: 'short' });
+          } catch (err) {
+            this.addLog({ level: 'error', category: 'produksi', channelId, channelTitle: account.title, message: `Pembuatan stok Short gagal (“${nextForShort.title}”): ${err.message}` });
+            console.error(`Pembuatan stok Short ${nextForShort.projectId}:`, err.message);
+          } finally {
+            this.shortBuilding = false;
+          }
+        }
+      }
+
       this.save();
       return { produced, published };
     } finally {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {arsipAudio,normalisasiTag,pilihTag,susunKata,pilihSuara,narasiLengkap} from '../lib/elevenlabs.mjs';
+import {arsipAudio,normalisasiTag,pilihTag,susunKata,pilihSuara,parseSuara,narasiLengkap} from '../lib/elevenlabs.mjs';
 
 test('intonation tags are kept only when the words stay the same',()=>{
  assert.deepEqual(pilihTag(['Halo semua.','Ada 5 kucing.'],['[excited] Halo semua!','[curious] Ada lima kucing.']),['[excited] Halo semua!','Ada 5 kucing.']);
@@ -13,8 +13,11 @@ test('word timing skips tags and loose punctuation',()=>{
  const words=susunKata({characters,character_start_times_seconds:times,character_end_times_seconds:times.map(t=>t+1)});
  assert.deepEqual(words,[{text:'Halo,',start:10,end:15},{text:'dunia!',start:18,end:24}]);
 });
-test('the narration voice defaults to ElevenLabs and incomplete ElevenLabs narration is detected',()=>{
- assert.equal(pilihSuara(),'elevenlabs');assert.equal(pilihSuara('edge'),'edge');assert.equal(pilihSuara('ElevenLabs'),'elevenlabs');assert.throws(()=>pilihSuara('lain'),/tidak dikenal/);
+test('the narration voice defaults to nc-tts:0 and incomplete ElevenLabs narration is detected',()=>{
+ assert.equal(pilihSuara(),'nc-tts:0');assert.equal(pilihSuara('nc-tts'),'nc-tts:0');assert.equal(pilihSuara('NC-TTS'),'nc-tts:0');
+ assert.equal(pilihSuara('nc-tts:1'),'nc-tts:1');assert.equal(pilihSuara('nc-tts:2'),'nc-tts:2');
+ assert.deepEqual(parseSuara('nc-tts:2'),{id:'nc-tts:2',engine:'nc-tts',speaker:'2'});
+ assert.equal(pilihSuara('edge'),'edge');assert.equal(pilihSuara('ElevenLabs'),'elevenlabs');assert.throws(()=>pilihSuara('local'),/tidak dikenal/);assert.throws(()=>pilihSuara('lain'),/tidak dikenal/);
  assert.equal(narasiLengkap(['Halo.'],'/tidak-ada'),false);
 });
 test('arsipAudio stores deduplicated flat mp3 and json pairs with nama_suara in data-audio/',t=>{

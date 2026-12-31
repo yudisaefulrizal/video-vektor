@@ -11,7 +11,7 @@ import {hasThumbnail,pictureEntry,renderThumbnail,visualFingerprint} from './lib
 import {updateProgress} from './lib/progress.mjs';
 import {agentLabel,DEFAULT_AGENT} from './lib/agent-session.mjs';
 import {loadStyle,DEFAULT_STYLE} from './lib/styles.mjs';
-import {siapkanNarasi} from './lib/elevenlabs.mjs';
+import {parseSuara,siapkanNarasi} from './lib/elevenlabs.mjs';
 import {siapkanRender,tulisLaporan} from './aset/mode.mjs';
 
 loadEnvironment();
@@ -47,9 +47,9 @@ try{
   cpSync(path.join(ROOT,'public/fonts'),path.join(p.publicDir,'fonts'),{recursive:true});
   if(existsSync(path.join(ROOT,'public/globe')))cpSync(path.join(ROOT,'public/globe'),path.join(p.publicDir,'globe'),{recursive:true});
   const python=existsSync(path.join(ROOT,'.venv/bin/python'))?path.join(ROOT,'.venv/bin/python'):'python3';
-  const engine=meta.audio??'local';
+  const {engine,speaker}=parseSuara(meta.audio);
   if(engine==='elevenlabs')await siapkanNarasi({teks:pre.naskah.map(s=>s.audio_text),audioDir:p.audioDir,simpanan:path.join(p.cache,'elevenlabs'),signal,cwd:stage,lapor:pesan=>report(3,pesan)});
-  await command(python,[path.join(ROOT,'scripts/prepare_audio.py')],{env:{...env,PIPELINE_SCRIPT:p.script,TTS_ENGINE:engine},signal});
+  await command(python,[path.join(ROOT,'scripts/prepare_audio.py')],{env:{...env,PIPELINE_SCRIPT:p.script,TTS_ENGINE:engine,...(speaker!==null?{NC_TTS_SPEAKER:speaker}:{})},signal});
   const noScore=!loadStyle(meta.style??DEFAULT_STYLE).latar;
   await command(pythonFor('numpy'),[path.join(ROOT,'scripts/score.py')],{env:noScore?{...env,PIPELINE_NO_SCORE:'1'}:env,signal});
   copyFileSync(p.timeline,path.join(p.source,'timeline.json'));

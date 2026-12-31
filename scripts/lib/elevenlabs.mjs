@@ -53,11 +53,23 @@ export async function suara(teks,{simpanan,setelan,signal,ambil=fetch}){
  return {audio,words,baru:true};
 }
 
-export const SUARA={local:'Lokal (best-destilasi-f5tts)',edge:'Edge TTS',elevenlabs:'ElevenLabs'};
+export const SUARA={
+ 'nc-tts:0':'NC-TTS — yudi (ID 0)',
+ 'nc-tts:1':'NC-TTS — id2 (ID 1)',
+ 'nc-tts:2':'NC-TTS — id3 (ID 2)',
+ edge:'Edge TTS',
+ elevenlabs:'ElevenLabs',
+};
 export function pilihSuara(value){
- const id=String(value||'elevenlabs').trim().toLowerCase();
- if(!Object.hasOwn(SUARA,id))throw new Error(`Suara narasi tidak dikenal: ${value}. Pilih local, edge, atau elevenlabs.`);
+ const raw=String(value||'nc-tts:0').trim().toLowerCase();
+ const id=raw==='nc-tts'?'nc-tts:0':raw;
+ if(!Object.hasOwn(SUARA,id))throw new Error(`Suara narasi tidak dikenal: ${value}. Pilih nc-tts:0, nc-tts:1, nc-tts:2, edge, atau elevenlabs.`);
  return id;
+}
+export function parseSuara(value){
+ const id=pilihSuara(value);
+ if(id.startsWith('nc-tts:'))return {id,engine:'nc-tts',speaker:id.slice('nc-tts:'.length)};
+ return {id,engine:id,speaker:null};
 }
 const berkas=(audioDir,i,akhiran)=>path.join(audioDir,`scene-${i+1}.${akhiran}`);
 // Menyimpan salinan pasangan audio dan metadata teks (bersih, bertag, & nama suara) di data-audio/.

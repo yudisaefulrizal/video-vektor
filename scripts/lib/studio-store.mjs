@@ -48,7 +48,7 @@ const mtimeOf=file=>{try{return statSync(file).mtimeMs;}catch{return -1;}};
 
 export const STEPS=['Folder proyek','Pra-produksi','Narasi','Visual & animasi','Thumbnail','Render video','Gabungkan audio','Simpan & bersihkan'];
 export const MAX_FAILED_JOBS=3;
-export const AUTO_RETRY_INTERVAL_MS=3*3600e3;
+export const AUTO_RETRY_INTERVAL_MS=1*3600e3;
 const FAILED_STATES=new Set(['failed','interrupted','timed_out']);
 const isActive=job=>['running','stopping'].includes(job.state);
 const pending=job=>['queued','scheduled'].includes(job.state);
@@ -226,6 +226,7 @@ export class StudioStore{
  upgrade(projectId){
   const result=this.results().find(r=>r.id===projectId);
   if(!result)throw new StudioError('Video tidak ditemukan.',404);
+  if(result.audio==='elevenlabs')throw new StudioError('Video ini sudah memakai audio ElevenLabs.',409);
   if(!result.upgrade)throw new StudioError('Proyek ini tidak bisa di-upgrade karena data atau kode proyeknya tidak lengkap.',409);
   if(this.deleting.has(projectId))throw new StudioError('Proyek sedang dihapus.',409);
   if(this.jobs.some(job=>job.projectId===projectId&&(pending(job)||isActive(job)))||this.external()?.projectId===projectId)throw new StudioError('Proyek ini sudah ada dalam antrean atau sedang diproses.',409);
@@ -363,7 +364,7 @@ export class StudioStore{
    }
    const caption=kredit?`${title}\n\nKredit aset:\n${kredit}`:title;
    const entry={id:e.name,title,caption,promptThumbnail:typeof pre?.prompt_thumbnail==='string'?pre.prompt_thumbnail:null,updatedAt:new Date(videoStat.mtimeMs).toISOString(),duration:timeline?timeline.durationInFrames/timeline.fps:null,size:videoStat.size,files,poster,audio:meta?.audio??null,resolution:meta?.resolution??receipt?.resolution??DEFAULT_RESOLUTION,
-    upgrade:Boolean(meta&&timeline&&files.includes('pra-produksi.json')&&upgradeFiles)?{characters:(timeline.scenes??[]).reduce((n,s)=>n+String(s.audio_text??'').length,0)}:null};
+    upgrade:Boolean(meta&&meta.audio!=='elevenlabs'&&timeline&&files.includes('pra-produksi.json')&&upgradeFiles)?{characters:(timeline.scenes??[]).reduce((n,s)=>n+String(s.audio_text??'').length,0)}:null};
    this._resultsCache.set(e.name,{sig,entry});
    return [entry];
   }).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
